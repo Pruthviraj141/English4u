@@ -24,7 +24,7 @@ export function Progress({ entries, goal, seen, onPractice }: { entries: Aggrega
   const maximum = Math.max(1, ...week.map(day => day.seconds))
   return <>
     <Heading title="Progress" subtitle="Every time you speak, it adds up." />
-    <section className="daily-progress card" aria-label="Today's progress">
+    <section className="daily-progress card stagger-in" style={{ '--i': 0 } as React.CSSProperties} aria-label="Today's progress">
       <div className="daily-ring" role="img" aria-label={`${Math.round(fraction * 100)} percent of daily goal`}>
         <svg viewBox="0 0 64 64" aria-hidden>
           <circle cx="32" cy="32" r="26" fill="none" stroke="var(--line)" strokeWidth="6" />
@@ -36,13 +36,13 @@ export function Progress({ entries, goal, seen, onPractice }: { entries: Aggrega
       <div><h2>Today’s goal</h2><p><strong>{timeLabel(today)}</strong> of {goal} min</p></div>
       <span className={`streak-mark${currentStreak > 0 ? ' streak-live' : ''}`}><Flame size={19} aria-hidden /> {currentStreak} {currentStreak === 1 ? 'day' : 'days'}</span>
     </section>
-    <section className="progress-summary" aria-label="Practice totals">
+    <section className="progress-summary stagger-in" style={{ '--i': 1 } as React.CSSProperties} aria-label="Practice totals">
       <div><small>Total speaking</small><strong>{timeLabel(total)}</strong></div>
       <div><small>Completed sessions</small><strong>{entries.filter(entry => entry.finished ?? entry.completed === entry.planned).length}</strong></div>
       <div><small>Sentences completed</small><strong>{entries.filter(entry => entry.mode === 'shadowing').reduce((sum, entry) => sum + entry.completed, 0)}</strong></div>
       <div><small>Longest streak</small><strong>{streak(entries, true)} days</strong></div>
     </section>
-    <section className="card section"><h2>Sentence coverage</h2>
+    <section className="card section stagger-in" style={{ '--i': 2 } as React.CSSProperties}><h2>Sentence coverage</h2>
       <p className="supporting">{coverage} of {sentences.length} curated sentences presented</p>
       <div className="goal-track" role="progressbar" aria-label="Sentence coverage" aria-valuemin={0} aria-valuemax={sentences.length} aria-valuenow={coverage}>
         <m.span initial={false} animate={{ scaleX: coverage / sentences.length }} />

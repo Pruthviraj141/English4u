@@ -68,36 +68,56 @@ export function FlyingSky({ variant = 'home', active = true }: {
   variant?: 'splash' | 'home' | 'session' | 'journey'; active?: boolean
 }) {
   if (!active) return null
+  const clouds = variant === 'session'
+    ? []
+    : variant === 'splash'
+      ? [
+        { id: 'c1', top: '14%', delay: '-2s', dur: '16s', width: 92 },
+        { id: 'c2', top: '76%', delay: '-9s', dur: '19s', width: 78 },
+      ]
+      : [
+        { id: 'c1', top: '10%', delay: '-4s', dur: '22s', width: 74 },
+        { id: 'c2', top: '66%', delay: '-13s', dur: '26s', width: 62 },
+      ]
   const sprites = variant === 'session'
     ? [
-      { id: 'b1', kind: 'bird', top: '14%', delay: '0s', dur: '7.8s', size: 20 },
-      { id: 'n1', kind: 'note', top: '62%', delay: '-3.6s', dur: '6.8s', size: 15 },
-      { id: 'p1', kind: 'plane', top: '34%', delay: '-2.0s', dur: '7.4s', size: 22 },
-      { id: 's1', kind: 'spark', top: '76%', delay: '-4.8s', dur: '5.8s', size: 13 },
+      { id: 'b1', kind: 'bird', top: '14%', delay: '0s', dur: '7.8s', size: 20, arc: 'arc-a' },
+      { id: 'n1', kind: 'note', top: '62%', delay: '-3.6s', dur: '6.8s', size: 15, arc: 'arc-b' },
+      { id: 'p1', kind: 'plane', top: '34%', delay: '-2.0s', dur: '7.4s', size: 24, arc: 'arc-a' },
+      { id: 's1', kind: 'spark', top: '76%', delay: '-4.8s', dur: '5.8s', size: 13, arc: 'arc-b' },
     ]
     : variant === 'journey'
       ? [
-        { id: 'p1', kind: 'plane', top: '18%', delay: '-1.2s', dur: '9.2s', size: 24 },
-        { id: 'b1', kind: 'bird', top: '44%', delay: '-3.8s', dur: '8.6s', size: 19 },
-        { id: 's1', kind: 'spark', top: '26%', delay: '-0.6s', dur: '6.4s', size: 14 },
-        { id: 'n1', kind: 'note', top: '72%', delay: '-4.9s', dur: '8.0s', size: 15 },
-        { id: 's2', kind: 'spark', top: '78%', delay: '-2.4s', dur: '7.2s', size: 11 },
+        { id: 'p1', kind: 'plane', top: '18%', delay: '-1.2s', dur: '9.2s', size: 26, arc: 'arc-a' },
+        { id: 'b1', kind: 'bird', top: '44%', delay: '-3.8s', dur: '8.6s', size: 20, arc: 'arc-b' },
+        { id: 's1', kind: 'spark', top: '26%', delay: '-0.6s', dur: '6.4s', size: 14, arc: 'arc-a' },
+        { id: 'n1', kind: 'note', top: '72%', delay: '-4.9s', dur: '8.0s', size: 15, arc: 'arc-b' },
+        { id: 's2', kind: 'spark', top: '78%', delay: '-2.4s', dur: '7.2s', size: 11, arc: 'arc-a' },
       ]
       : variant === 'splash'
         ? [
-          { id: 'b1', kind: 'bird', top: '19%', delay: '0s', dur: '3.6s', size: 24 },
-          { id: 'p1', kind: 'plane', top: '31%', delay: '-1.3s', dur: '3.9s', size: 25 },
-          { id: 's1', kind: 'spark', top: '68%', delay: '-0.8s', dur: '3.2s', size: 15 },
-          { id: 'b2', kind: 'bird', top: '78%', delay: '-2.0s', dur: '4.1s', size: 18 },
+          { id: 'b1', kind: 'bird', top: '18%', delay: '0s', dur: '3.8s', size: 26, arc: 'arc-a' },
+          { id: 'p1', kind: 'plane', top: '30%', delay: '-1.3s', dur: '4.1s', size: 28, arc: 'arc-b' },
+          { id: 'n1', kind: 'note', top: '62%', delay: '-2.1s', dur: '4.4s', size: 18, arc: 'arc-a' },
+          { id: 's1', kind: 'spark', top: '70%', delay: '-0.8s', dur: '3.4s', size: 16, arc: 'arc-b' },
+          { id: 'b2', kind: 'bird', top: '80%', delay: '-2.0s', dur: '4.2s', size: 20, arc: 'arc-a' },
         ]
         : [
-          { id: 'b1', kind: 'bird', top: '16%', delay: '0s', dur: '10s', size: 19 },
-          { id: 'p1', kind: 'plane', top: '68%', delay: '-4.5s', dur: '11.5s', size: 20 },
-          { id: 's1', kind: 'spark', top: '42%', delay: '-2.7s', dur: '7.8s', size: 13 },
+          { id: 'b1', kind: 'bird', top: '16%', delay: '0s', dur: '10s', size: 19, arc: 'arc-a' },
+          { id: 'p1', kind: 'plane', top: '68%', delay: '-4.5s', dur: '11.5s', size: 22, arc: 'arc-b' },
+          { id: 's1', kind: 'spark', top: '42%', delay: '-2.7s', dur: '7.8s', size: 13, arc: 'arc-a' },
         ]
   return <div className={`flying-sky flying-${variant}`} aria-hidden>
+    {clouds.map(cloud => (
+      <span key={cloud.id} className="sky-cloud"
+        style={{ top: cloud.top, width: cloud.width, animationDelay: cloud.delay, animationDuration: cloud.dur }}>
+        <svg viewBox="0 0 80 30" fill="none">
+          <path d="M14 25h48a10 10 0 0 0 1-20 15 15 0 0 0-28-2A11 11 0 0 0 14 25Z" fill="currentColor" />
+        </svg>
+      </span>
+    ))}
     {sprites.map(sprite => (
-      <span key={sprite.id} className={`flyer flyer-${sprite.kind}`}
+      <span key={sprite.id} className={`flyer flyer-${sprite.kind} flyer-${sprite.arc}`}
         style={{ top: sprite.top, animationDelay: sprite.delay, animationDuration: sprite.dur, width: sprite.size, height: sprite.size }}>
         {sprite.kind === 'bird' && (
           <svg className="bird-wings" viewBox="0 0 28 20" fill="none">
@@ -124,6 +144,32 @@ export function FlyingSky({ variant = 'home', active = true }: {
         )}
       </span>
     ))}
+  </div>
+}
+
+export function SplashHalo() {
+  return <div className="splash-halo" aria-hidden>
+    <span />
+    <span />
+    <span />
+  </div>
+}
+
+export function ConfettiRain({ count = 14 }: { count?: number }) {
+  return <div className="confetti-rain" aria-hidden>
+    {Array.from({ length: count }, (_, index) => {
+      const left = 6 + ((index * 19 + (index % 3) * 7) % 88)
+      const delay = ((index * 0.14) % 1.1).toFixed(2)
+      const dur = (2.1 + (index % 4) * 0.35).toFixed(2)
+      const shape = index % 3 === 0 ? 'ribbon' : index % 3 === 1 ? 'dot' : 'diamond'
+      return <span key={index} className={`confetti-piece confetti-${shape}`}
+        style={{
+          left: `${left}%`,
+          background: burstColours[index % burstColours.length],
+          animationDelay: `${delay}s`,
+          animationDuration: `${dur}s`,
+        }} />
+    })}
   </div>
 }
 

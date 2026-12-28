@@ -3,17 +3,18 @@
 Branch: `english4u-phase-2` | Repo: `Pruthviraj141/English4u` (Public)
 
 ## Current Situation
-- **Fluency Journey:** 100 levels, 1,000 authored sentences + 464 core lines, all packaged with US and GB Kokoro audio (`a87c893`, APK ~47.7 MiB).
-- **Speech Endpointing Fix (`src/lib/speech-endpoint.ts`, `src/services/speech.ts`, `src/features/practice/Session.tsx`):**
-  - Switched Android recognition to `partialResults: true` + `keepListeningMs` (Android 13+ segmented sessions) with generous `allowForSilence` (`3200ms` shadowing / `2800ms` free & interview).
-  - Lowered audio-level hysteresis thresholds (`0.18` on / `0.12` hold) and treated partial transcript updates as activity so natural pauses/breaths never cut a sentence off.
-  - Added smart sentence completion detection (`950ms` crisp close once complete; `3200ms` mid-sentence; `3600ms` for <2 words; `3400ms` free speaking).
-  - Added real-time matched-word highlighting and live word count while listening.
-  - Added unit tests in `scripts/core.test.mjs` (5/5 passing).
-- **Lightweight SVG & Flying Animations (`src/components/Illustration.tsx`, `src/features/journey/Journey.tsx`, `src/features/journey/journey.css`, `src/styles/app.css`):**
-  - GPU-only mascot animations per state (listening head-sway & ear-cup pulse, speaking bounce & dual wave arcs, interview briefcase bob, celebrate hop & burst rays).
-  - Added `FlyingSky` `journey` variant with flapping birds, paper-plane contrails, floating music notes, and spinning sparkles.
-  - Added Journey S-curve path draw-in, tactile node shadows, `scaleX` progress bar, and suggested-node invitation pulse ring (neutral dark mode, zero green glow, respects reduced motion).
+- **Fluency Journey:** 100 levels, 1,000 authored sentences + 464 core lines, all packaged with US (`22,195,584` bytes) and GB (`22,431,600` bytes) Kokoro audio.
+- **Speech Endpointing Fix (`914dd10`):** Sentence-aware Android recognition (`partialResults: true`, `keepListeningMs`, generous `allowForSilence`, lower hysteresis `0.18`/`0.12`, live word highlighting & completion counter).
+- **World-Class Lightweight Animation Overhaul:**
+  - `SplashHalo` triple breathing radial rings + staggered splash reveal + shimmering loader bar.
+  - Enhanced `FlyingSky` with drifting SVG cloud wisps, sine-wave arc flights (`fly-across` / `fly-across-wave`), flapping birds, paper-plane contrails, floating music notes, and spinning four-point sparkles.
+  - `ConfettiRain` lightweight GPU-only falling ribbons/dots/diamonds + staggered metric pop-ins on `Report` completion.
+  - Dual concentric `orbit-sonar` ripples during active listening (neutral gray in dark mode, zero green glow).
+  - Diagonal gloss sweep on completed sentence cards & subtle sheen on primary Home CTA button.
+  - Staggered entrance cascades (`stagger-in`) across Home, Practice, Progress, and Report; independent mascot bob phases on Practice cards; active streak flame flicker.
+  - Flowing animated dashed S-curve connectors on completed Fluency Journey stops + progress meter sheen.
+  - Improved `.sentence-card h1` tracking (`-.018em`, `word-spacing: .035em`) for effortless speaking readability.
+  - 100% GPU-composited (`transform`, `opacity`, `stroke-dashoffset`), full `prefers-reduced-motion` + `:root[data-reduced="true"]` support, neutral black dark mode.
 
 ## Next Step
-- Push commit to `english4u-phase-2`, watch `English4u Android`, verify APK artifact, and return download link.
+- Push commit, watch `English4u Android` build, inspect updated screenshots if needed, and share the verified APK link.

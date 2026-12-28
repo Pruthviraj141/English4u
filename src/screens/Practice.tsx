@@ -10,18 +10,18 @@ export function Practice({ onMode, resume, onResume, journey, onJourney }: { jou
     <Heading title="Practice" subtitle="Choose how you want to use your voice today." />
     {resume && <Button className="primary full" onClick={onResume}>Continue practice <ArrowRight size={18} aria-hidden /></Button>}
     <div className="practice-grid">
-      <button className="practice-card practice-shadowing" onClick={() => onMode('shadowing')}>
+      <button className="practice-card practice-shadowing stagger-in" style={{ '--i': 0 } as React.CSSProperties} onClick={() => onMode('shadowing')}>
         <div className="practice-art" aria-hidden><Illustration expression="listen" float /></div>
         <span className="practice-copy"><small>Listen and repeat</small><strong>{modeInfo.shadowing.title}</strong><span>Borrow a rhythm, then make it yours.</span></span>
         <ArrowRight className="practice-arrow" size={24} aria-hidden />
       </button>
-      <JourneyCard progress={journey} onOpen={onJourney} />
-      <button className="practice-card practice-free" onClick={() => onMode('free')}>
+      <div className="stagger-in" style={{ '--i': 1 } as React.CSSProperties}><JourneyCard progress={journey} onOpen={onJourney} /></div>
+      <button className="practice-card practice-free stagger-in" style={{ '--i': 2 } as React.CSSProperties} onClick={() => onMode('free')}>
         <div className="practice-art" aria-hidden><Illustration expression="speak" float /></div>
         <span className="practice-copy"><small>Speak in your own words</small><strong>{modeInfo.free.title}</strong><span>Take a real prompt and see where it leads.</span></span>
         <ArrowRight className="practice-arrow" size={24} aria-hidden />
       </button>
-      <button className="practice-card practice-interview" onClick={() => onMode('interview')}>
+      <button className="practice-card practice-interview stagger-in" style={{ '--i': 3 } as React.CSSProperties} onClick={() => onMode('interview')}>
         <div className="practice-art" aria-hidden><Illustration expression="interview" float /></div>
         <span className="practice-copy"><small>Prepare for the conversation</small><strong>{modeInfo.interview.title}</strong><span>Practise HR and technical questions aloud.</span></span>
         <ArrowRight className="practice-arrow" size={24} aria-hidden />

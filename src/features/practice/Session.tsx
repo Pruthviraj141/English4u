@@ -593,6 +593,10 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
       <div className={`audio-controls ${stage}`} ref={controlsRef}>
         <div className="audio-orbit">
           <span className="orbit-ring" aria-hidden />
+          {stage === 'listening' && <>
+            <span className="orbit-sonar" aria-hidden />
+            <span className="orbit-sonar orbit-sonar-b" aria-hidden />
+          </>}
           <span className="orbit-level" ref={level} aria-hidden />
           {stage === 'review' && <SparkBurst count={16} />}
           <AnimatePresence>

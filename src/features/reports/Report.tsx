@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { ArrowRight, Check, Headphones, Mic, RotateCcw, Volume2 } from 'lucide-react'
 import { m, useReducedMotion } from 'motion/react'
 import { Button, modeInfo } from '../../components/ui'
-import { FlyingSky, Illustration, ScoreRing, SparkBurst } from '../../components/Illustration'
+import { ConfettiRain, FlyingSky, Illustration, ScoreRing, SparkBurst } from '../../components/Illustration'
 import type { SessionConfig, Settings } from '../../services/storage'
 import { timeLabel } from '../../services/storage'
 import type { Sentence, Prompt } from '../../data/content'
@@ -115,6 +115,7 @@ export function Report({ config, attempts, planned, voices, reduced, sound = tru
     <section className="report-hero">
       {hasSpeaking && !reduced && !reducedMotion && <>
         <FlyingSky variant="home" />
+        <ConfettiRain count={16} />
         <SparkBurst count={20} className="report-burst" />
       </>}
       {hasSpeaking ? <Illustration expression="celebrate" reveal float /> : <m.span className="report-mark" initial={reduced ? false : { scale: .8, opacity: .45 }} animate={{ scale: 1, opacity: 1 }}><Check size={33} aria-hidden /></m.span>}

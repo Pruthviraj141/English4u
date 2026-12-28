@@ -19,20 +19,20 @@ export function Home({ settings, entries, resume, onResume, onStart, onChange, o
   const hour = new Date().getHours()
   const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'
   return <>
-    <header className="home-greeting">
+    <header className="home-greeting stagger-in" style={{ '--i': 0 } as React.CSSProperties}>
       <div><p className="brand brand-lockup"><Illustration /> English4u</p>
         <h1>{greeting}{settings.name.trim() ? `, ${settings.name.trim()}` : ''}!</h1>
         <p>A little practice makes speaking feel easier.</p></div>
       <span className="avatar" aria-hidden>{settings.name.trim().slice(0, 1).toUpperCase() || 'E'}</span>
     </header>
-    <div className="today">
+    <div className="today stagger-in" style={{ '--i': 1 } as React.CSSProperties}>
       <div><span className="today-icon"><Target size={18} aria-hidden /></span><div><strong>{timeLabel(seconds)}</strong><small>of {settings.goal} min today</small></div></div>
       <div><span className={`today-icon amber${currentStreak > 0 ? ' streak-live' : ''}`}><Flame size={18} aria-hidden /></span><div><strong>{currentStreak} {currentStreak === 1 ? 'day' : 'days'}</strong><small>Current streak</small></div></div>
       <div className={`goal-track${seconds >= goal ? ' goal-complete' : ''}`} role="progressbar" aria-label="Daily speaking goal" aria-valuemin={0} aria-valuemax={goal} aria-valuenow={Math.floor(Math.min(seconds, goal))}>
         <m.span initial={false} animate={{ scaleX: Math.min(1, seconds / goal) }} transition={spring} />
       </div>
     </div>
-    <section className="daily">
+    <section className="daily stagger-in" style={{ '--i': 2 } as React.CSSProperties}>
       <FlyingSky variant="home" />
       <Illustration expression={currentStreak > 1 ? 'celebrate' : 'listen'} reveal float />
       <div className="daily-copy">
@@ -45,7 +45,7 @@ export function Home({ settings, entries, resume, onResume, onStart, onChange, o
         <Button className="daily-change" onClick={onChange}>Change practice <ArrowRight size={15} aria-hidden /></Button>
       </div>
     </section>
-    <section className="section">
+    <section className="section stagger-in" style={{ '--i': 3 } as React.CSSProperties}>
       <h2>Find your practice</h2>
       <div className="mode-list">{modes.map(mode => <Fragment key={mode}>
         <button className={`mode-row ${mode}`} onClick={() => onMode(mode)}>
