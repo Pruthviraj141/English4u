@@ -2,7 +2,7 @@ name: English4u Android
 
 on:
   push:
-    branches: [main]
+    branches: [main, english4u-phase-2]
   pull_request:
     branches: [main]
   workflow_dispatch:
