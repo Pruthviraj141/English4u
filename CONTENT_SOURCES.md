@@ -1,0 +1,18 @@
+# English4u practice material
+
+The starter library contains 288 shadowing sentences across 12 topics and three difficulty levels. It includes 151 Tatoeba sentences and 137 original lesson sentences. All 36 free-speaking prompts and 36 interview prompts are original. The difficulty labels follow A2, B1 and B2 spoken communication goals approximately.
+
+## Tatoeba
+
+The imported English sentences were selected from the [official English CC0 export](https://downloads.tatoeba.org/exports/per_language/eng/eng_sentences_CC0.tsv.bz2). The exact text and contributor names were cross-checked against the [English detailed export](https://downloads.tatoeba.org/exports/per_language/eng/eng_sentences_detailed.tsv.bz2). Selection favoured natural conversational examples, original entries and positive reviews where the [Tatoeba exports](https://tatoeba.org/en/downloads) supplied that information. The individual records include their source IDs, source URLs, contributor handles and license. The app displays those credits with the corresponding report entries.
+
+The source text is unchanged and licensed under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). English4u adds topic, difficulty, practical communication tags and length metadata. The project includes no corpus recordings. The Android narrator uses the voices installed on the device.
+
+To prepare a future selection, give `scripts/prepare_corpus.py` the compressed official CC0 and detailed English exports plus a tab-separated file with the selected sentence ID, topic ID, difficulty and intent tag. The script verifies the selected text and contributor and prints JSON. Downloads are independent of the APK build.
+
+## Curriculum references
+
+- The [NGSL-Spoken project](https://www.newgeneralservicelist.com/ngsl-spoken) informed the emphasis on common spoken words in reusable phrases. The underlying vocabulary list is not bundled.
+- [VOA Learning English](https://learningenglish.voanews.com/) and [American English Everyday Conversations](https://americanenglish.state.gov/resources/everyday-conversations-learning-american-english) informed the range of everyday scenarios. No source text or audio from these resources is bundled.
+- The [Council of Europe CEFR framework](https://www.coe.int/en/web/common-european-framework-reference-languages) informed how the situations progress from familiar requests to explanations and trade-offs.
+- The [shadowing study](https://www.tandfonline.com/doi/full/10.1080/29984475.2025.2546827) informed the addition of guided repetition and speaking alongside a reference. Independent prompts provide practice generating original answers.

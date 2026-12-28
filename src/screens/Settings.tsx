@@ -1,0 +1,104 @@
+import { useEffect, useRef, useState } from 'react'
+import { Check, Headphones, Mic, Play, SlidersHorizontal, Trash2, UserRound } from 'lucide-react'
+import { Button, Heading, Sheet } from '../components/ui'
+import { topics } from '../data/content'
+import { native, say, stopVoice, type Voice } from '../services/audio'
+import { speechStatus } from '../services/speech'
+import type { Settings as Preferences } from '../services/storage'
+
+export const rates = [{ value: .8, label: 'Slow' }, { value: 1, label: 'Normal' }, { value: 1.2, label: 'Faster' }]
+const englishNames: Record<string, string> = {
+  'en-IN': 'Indian English', 'en-US': 'American English', 'en-GB': 'British English', 'en-AU': 'Australian English',
+}
+export function voiceName(voice: Voice) {
+  const locale = voice.lang.replace('_', '-')
+  return `${englishNames[locale] ?? locale} · ${voice.name}${voice.localService ? '' : ' (network)'}`
+}
+export function Settings({ settings, onChange, onClear, voices, onBackDialog }: {
+  settings: Preferences; onChange: (patch: Partial<Preferences>) => void; onClear: () => Promise<void>; voices: Voice[];
+  onBackDialog: (handler: (() => void) | null) => void
+}) {
+  const [status, setStatus] = useState<Awaited<ReturnType<typeof speechStatus>>>()
+  const [confirm, setConfirm] = useState(false)
+  const [message, setMessage] = useState('')
+  const [preview, setPreview] = useState(false)
+  const previewId = useRef(0)
+  const locale = settings.locale
+  useEffect(() => {
+    let active = true
+    const refresh = () => { if (!document.hidden) void speechStatus(locale).then(result => { if (active) setStatus(result) }).catch(() => { if (active) setStatus(undefined) }) }
+    refresh()
+    document.addEventListener('visibilitychange', refresh)
+    return () => { active = false; document.removeEventListener('visibilitychange', refresh) }
+  }, [locale])
+  useEffect(() => {
+    onBackDialog(confirm ? () => setConfirm(false) : null)
+    return () => onBackDialog(null)
+  }, [confirm, onBackDialog])
+  useEffect(() => () => { previewId.current++; void stopVoice().catch(() => {}) }, [])
+  const localeChoices = [...new Set([locale, ...(status?.languages.filter(language => /^en([-_]|$)/i.test(language)) ?? []).map(language => language.replace('_', '-')),
+    ...Object.keys(englishNames)])]
+  const renderToggle = (name: 'auto' | 'subtitles' | 'haptics' | 'reduced' | 'network', label: string, hint?: string) =>
+    <label className="toggle-row"><span><strong>{label}</strong>{hint && <small>{hint}</small>}</span>
+      <input type="checkbox" role="switch" checked={settings[name]} onChange={event => onChange({ [name]: event.target.checked })} />
+    </label>
+  async function togglePreview() {
+    const id = ++previewId.current
+    setMessage('')
+    if (preview) { setPreview(false); await stopVoice().catch(() => {}); return }
+    setPreview(true)
+    try { await say('A little practice makes speaking feel easier.', voices, settings.voice, settings.rate) }
+    catch { if (id === previewId.current) setMessage('This voice couldn’t play. Check your Android text-to-speech settings.') }
+    finally { if (id === previewId.current) setPreview(false) }
+  }
+  return <>
+    <Heading title="Settings" subtitle="Make English4u feel like your own." />
+    <section className="card settings-section"><h2><UserRound size={20} aria-hidden /> Your practice</h2>
+      <label className="field">Display name<input name="display-name" autoComplete="given-name" placeholder="Your name…" maxLength={40} value={settings.name} onChange={event => onChange({ name: event.target.value })} /></label>
+      <div className="field-grid">
+        <label className="field">Daily goal<select value={settings.goal} onChange={event => onChange({ goal: Number(event.target.value) })}>{[3, 5, 10, 15, 20].map(value => <option key={value} value={value}>{value} minutes</option>)}</select></label>
+        <label className="field">Default duration<select value={settings.minutes} onChange={event => onChange({ minutes: Number(event.target.value) })}>{[5, 10, 15].map(value => <option key={value} value={value}>{value} minutes</option>)}</select></label>
+      </div>
+      <div className="field"><span>Topics you’re interested in</span><div className="chips">{topics.map(topic => {
+        const selected = settings.interests.includes(topic.id)
+        return <Button key={topic.id} aria-pressed={selected} onClick={() => onChange({ interests: selected ? settings.interests.filter(id => id !== topic.id) : [...settings.interests, topic.id] })}>{selected && <Check size={14} aria-hidden />}{topic.short}</Button>
+      })}</div></div>
+    </section>
+    <section className="card settings-section"><h2><Headphones size={20} aria-hidden /> Narrator</h2>
+      <label className="field">English voice<select value={voices.some(voice => voice.voiceURI === settings.voice) ? settings.voice : ''} onChange={event => onChange({ voice: event.target.value })}>
+        <option value="">Automatic English voice</option>{voices.map(voice => <option key={voice.voiceURI} value={voice.voiceURI}>{voiceName(voice)}</option>)}
+      </select></label>
+      <label className="field">Narration speed<select value={settings.rate} onChange={event => onChange({ rate: Number(event.target.value) })}>{rates.map(rate => <option key={rate.value} value={rate.value}>{rate.label}</option>)}</select></label>
+      <Button className="secondary" disabled={!native} onClick={() => void togglePreview()}><Play size={16} aria-hidden />{preview ? 'Stop preview' : 'Preview voice'}</Button>
+      {!native && <p className="supporting">System voices are available in the Android app.</p>}
+      <p className="supporting" role="status">{message}</p>
+      {renderToggle('subtitles', 'Show shadowing subtitles')}
+      {renderToggle('auto', 'Advance automatically', 'Move to the next sentence or interview question after a successful attempt.')}
+    </section>
+    <section className="card settings-section"><h2><Mic size={20} aria-hidden /> Microphone</h2>
+      <dl className="status-list"><div><dt>Permission</dt><dd>{status?.permission === 'prompt-with-rationale' ? 'Permission needed' : status?.permission === 'prompt' ? 'Ask on first use' : status?.permission ?? 'Checking…'}</dd></div>
+        <div><dt>Offline recognition</dt><dd>{!status ? 'Checking…' : status.offline ? 'Available' : native ? 'Unavailable for this language' : 'Android only'}</dd></div></dl>
+      <label className="field">Recognition language<select value={locale} onChange={event => onChange({ locale: event.target.value })}>
+        {localeChoices.map(language => <option value={language} key={language}>{englishNames[language] ?? language}</option>)}
+      </select></label>
+      {renderToggle('network', 'Allow system recognition', 'When offline recognition is unavailable, your Android speech provider may send audio over the network.')}
+    </section>
+    <section className="card settings-section"><h2><SlidersHorizontal size={20} aria-hidden /> Appearance and feedback</h2>
+      <label className="field">Theme<select value={settings.theme} onChange={event => onChange({ theme: event.target.value as Preferences['theme'] })}><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+      {renderToggle('haptics', 'Haptic feedback')}
+      {renderToggle('reduced', 'Reduce motion')}
+    </section>
+    <section className="card settings-section"><h2><Trash2 size={20} aria-hidden /> Local data</h2>
+      <Button className="danger" onClick={() => setConfirm(true)}>Clear local progress</Button>
+      <p className="supporting" role="status">{message === 'Progress cleared.' ? message : ''}</p>
+      <details><summary>Lesson sources</summary><p className="supporting">The library includes Tatoeba sentences released under CC0 1.0. Contributor names and sentence links appear in each guided report.</p>
+        <a href="https://tatoeba.org/en/downloads" target="_blank" rel="noreferrer">Tatoeba source and license information</a></details>
+    </section>
+    {confirm && <Sheet title="Clear local progress?" onClose={() => setConfirm(false)}>
+      <p className="sheet-note">This resets your speaking time, session history and streak on this device.</p>
+      <div className="dialog-actions"><Button className="secondary" onClick={() => setConfirm(false)}>Cancel</Button>
+        <Button className="danger" onClick={() => { void onClear().then(() => { setMessage('Progress cleared.'); setConfirm(false) }).catch(() => setMessage('Progress could not be cleared.')) }}>Clear progress</Button></div>
+      <p role="status">{message === 'Progress could not be cleared.' ? message : ''}</p>
+    </Sheet>}
+  </>
+}

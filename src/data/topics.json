@@ -1,0 +1,14 @@
+[
+  {"id":"everyday","name":"Everyday conversations","short":"Everyday"},
+  {"id":"introductions","name":"Introductions and small talk","short":"Small talk"},
+  {"id":"college","name":"College and student life","short":"College"},
+  {"id":"friends","name":"Friends and social situations","short":"Friends"},
+  {"id":"food","name":"Food and restaurants","short":"Food"},
+  {"id":"travel","name":"Travel and directions","short":"Travel"},
+  {"id":"shopping","name":"Shopping and services","short":"Shopping"},
+  {"id":"technology","name":"Technology and digital life","short":"Technology"},
+  {"id":"opinions","name":"Expressing thoughts and opinions","short":"Opinions"},
+  {"id":"workplace","name":"Workplace communication","short":"Work"},
+  {"id":"hr","name":"HR interview communication","short":"HR interviews"},
+  {"id":"technical","name":"Technical interview communication","short":"Technical interviews"}
+]

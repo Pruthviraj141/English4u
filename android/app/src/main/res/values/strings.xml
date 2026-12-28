@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">English4u</string>
+    <string name="title_activity_main">English4u</string>
+    <string name="package_name">com.pruthviraj.english4u</string>
+    <string name="custom_url_scheme">com.pruthviraj.english4u</string>
+</resources>
