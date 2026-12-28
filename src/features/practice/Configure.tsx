@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ArrowRight, Headphones } from 'lucide-react'
 import { Button, Segments, Sheet, modeInfo } from '../../components/ui'
-import { availableItems, topics, type Mode } from '../../data/content'
+import { availableItems, topics, type Mode, type Sentence } from '../../data/content'
 import { interviewAreas } from '../../data/interview-areas'
 import { rates, voiceName } from '../../screens/Settings'
 import { getAvailableStudioVoices, selectedVoice, type StudioVoice, type Voice } from '../../services/audio'
@@ -14,9 +14,9 @@ const levels = [
 ] as const
 const lengths = [{ value: 'any', label: 'Mixed' }, { value: 'short', label: 'Short' }, { value: 'medium', label: 'Medium' }, { value: 'long', label: 'Long' }] as const
 
-export function Configure({ config, setConfig, voices, seen, aiReady, busy, error, onClose, onStart }: {
+export function Configure({ config, setConfig, voices, seen, cached, aiReady, busy, error, onClose, onStart }: {
   config: SessionConfig; setConfig: (patch: Partial<SessionConfig>) => void; voices: Voice[];
-  seen: ReadonlySet<string>; aiReady: boolean; busy: boolean; error: string; onClose: () => void; onStart: () => void
+  seen: ReadonlySet<string>; cached: readonly Sentence[]; aiReady: boolean; busy: boolean; error: string; onClose: () => void; onStart: () => void
 }) {
   const [availableVoices, setAvailableVoices] = useState<StudioVoice[]>([])
   useEffect(() => {
@@ -26,25 +26,29 @@ export function Configure({ config, setConfig, voices, seen, aiReady, busy, erro
   }, [])
   const { mode } = config
   const custom = config.topic === 'custom'
-  const matching = availableItems(config)
+  const unlimited = mode === 'shadowing' && !custom && config.durationMode === 'unlimited'
+  const refill = unlimited && aiReady && !!config.refillWithAI
+  const matching = availableItems(config, cached)
   const unseen = matching.filter(item => !seen.has(item.id))
-  const eligible = config.revision ? matching : unseen
+  const revision = !!config.revision && !unlimited
+  const eligible = revision ? matching : unseen
   const topicOptions = mode === 'interview' ? topics.filter(topic => topic.id === 'hr' || topic.id === 'technical') : topics
   const areas = interviewAreas.filter(area => config.topic === 'any' || area.kind === config.topic)
-  const timed = mode !== 'shadowing' || config.durationMode === 'time'
+  const timed = mode !== 'shadowing' || (!unlimited && config.durationMode !== 'count')
   const count = mode === 'free' ? 1 : mode === 'shadowing' && timed ? config.minutes * 2 : config.count
-  const canStart = custom ? aiReady && (config.customTopic?.trim().length ?? 0) >= 2 && config.difficulty !== 'any' : eligible.length > 0
+  const canStart = custom ? aiReady && (config.customTopic?.trim().length ?? 0) >= 2 && config.difficulty !== 'any' : eligible.length > 0 || refill
   const preview = eligible.find(item => 'sequence' in item && item.sequence && config.patterns) ?? eligible[0]
   return <Sheet title="Choose your lesson" onClose={onClose}>
     <div className="lesson-picker" aria-busy={busy}>
-      <Segments<Mode> label="Practice mode" value={mode} onChange={mode => setConfig({ mode, topic: 'any', area: '', revision: undefined, count: mode === 'interview' ? 2 : 8 })}
+      <Segments<Mode> label="Practice mode" value={mode} onChange={mode => setConfig({ mode, topic: 'any', area: '', revision: undefined, durationMode: 'time', count: mode === 'interview' ? 2 : 8 })}
         values={([{ value: 'shadowing', label: 'Shadowing' }, { value: 'free', label: 'Free speaking' }, { value: 'interview', label: 'Interview' }] as const)} />
       <fieldset className="picker-group">
         <legend>Topic</legend>
         <div className="picker-topics">
           {[{ id: 'any', short: 'Any topic' }, ...topicOptions, { id: 'custom', short: 'Custom topic' }].map(topic =>
             <Button key={topic.id} disabled={busy} aria-pressed={config.topic === topic.id}
-              onClick={() => setConfig({ topic: topic.id, area: '', revision: undefined })}>{topic.short}</Button>)}
+              onClick={() => setConfig({ topic: topic.id, area: '', revision: undefined,
+                ...(topic.id === 'custom' && unlimited ? { durationMode: 'time' } : {}) })}>{topic.short}</Button>)}
         </div>
         {custom && <label className="field">What would you like to talk about?
           <input name="custom-topic" maxLength={160} autoComplete="off" placeholder="Explaining a project, for example…"
@@ -80,8 +84,10 @@ export function Configure({ config, setConfig, voices, seen, aiReady, busy, erro
       </fieldset>}
       <fieldset className="picker-group">
         <legend>{mode === 'interview' ? 'Time per answer' : 'Session length'}</legend>
-        {mode === 'shadowing' && <Segments<'time' | 'count'> label="Session length type" value={timed ? 'time' : 'count'}
-          values={[{ value: 'time', label: 'By time' }, { value: 'count', label: 'By sentence count' }]} onChange={durationMode => setConfig({ durationMode })} />}
+        {mode === 'shadowing' && <Segments<'time' | 'count' | 'unlimited'> label="Session length type" value={unlimited ? 'unlimited' : timed ? 'time' : 'count'}
+          values={[{ value: 'time', label: 'By time' }, { value: 'count', label: 'By count' },
+            ...(!custom ? [{ value: 'unlimited' as const, label: 'Unlimited' }] : [])]}
+          onChange={durationMode => setConfig({ durationMode, revision: undefined })} />}
         {timed && <>
           <Segments<'5' | '10' | '15' | 'custom'> label="Duration" value={config.minutes === 5 ? '5' : config.minutes === 10 ? '10' : config.minutes === 15 ? '15' : 'custom'}
             values={[{ value: '5', label: '5 min' }, { value: '10', label: '10 min' }, { value: '15', label: '15 min' }, { value: 'custom', label: 'Custom' }]}
@@ -91,15 +97,22 @@ export function Configure({ config, setConfig, voices, seen, aiReady, busy, erro
               onBlur={event => { const minutes = Math.max(1, Math.min(30, Math.round(event.target.valueAsNumber || config.minutes))); event.target.value = String(minutes); setConfig({ minutes }) }} />
           </label>}
         </>}
-        {(!timed || mode === 'interview') && <label className="field">{mode === 'interview' ? 'Questions' : 'Sentences'}
+        {((!timed && !unlimited) || mode === 'interview') && <label className="field">{mode === 'interview' ? 'Questions' : 'Sentences'}
           <input name="item-count" type="number" inputMode="numeric" min={1} max={mode === 'interview' ? 18 : 40} key={mode} defaultValue={config.count}
             onBlur={event => { const count = Math.max(1, Math.min(mode === 'interview' ? 18 : 40, Math.round(event.target.valueAsNumber || config.count))); event.target.value = String(count); setConfig({ count }) }} />
         </label>}
-        {mode === 'shadowing' && <small>Speaking pace, replays and pauses change the actual time.</small>}
+        {unlimited && <>
+          <small>Advance automatically until you stop or run out of fresh sentences.</small>
+          {aiReady && <label className="toggle-row"><strong>Add fresh AI sentences when needed</strong>
+            <input type="checkbox" role="switch" checked={refill} onChange={event => setConfig({ refillWithAI: event.target.checked })} />
+          </label>}
+        </>}
+        {mode === 'shadowing' && !unlimited && <small>Speaking pace, replays and pauses change the actual time.</small>}
       </fieldset>
       {preview && <div className="lesson-preview"><p>From your selection</p><p>{preview.text}</p></div>}
-      {!matching.length && !custom && <p className="inline-note">No lessons match. Try Any topic, another interview area, or a different sentence length. Your difficulty stays selected.</p>}
-      {!custom && matching.length > unseen.length && <div className="revision-choice">
+      {!matching.length && !custom && !unlimited && <p className="inline-note">No lessons match. Try Any topic, another interview area, or a different sentence length. Your difficulty stays selected.</p>}
+      {unlimited && !unseen.length && !refill && <p className="inline-note">No fresh sentences match. Choose another topic, change the filters, or switch to a timed or counted revision round.</p>}
+      {!custom && !unlimited && matching.length > unseen.length && <div className="revision-choice">
         {!unseen.length && <p className="supporting">You’ve seen every exercise here. Choose another topic, a custom lesson, or revise this selection.</p>}
         <label className="toggle-row"><strong>Revision round</strong>
           <input type="checkbox" role="switch" checked={!!config.revision} onChange={event => setConfig({ revision: event.target.checked })} /></label>
@@ -120,13 +133,13 @@ export function Configure({ config, setConfig, voices, seen, aiReady, busy, erro
             <label className="toggle-row"><strong>Show replay control</strong><input type="checkbox" role="switch" checked={config.replay !== false} onChange={event => setConfig({ replay: event.target.checked })} /></label>
             <label className="toggle-row"><strong>Prefer connected phrases</strong><input type="checkbox" role="switch" checked={!!config.patterns} onChange={event => setConfig({ patterns: event.target.checked })} /></label>
           </> : <label className="toggle-row"><strong>Read prompts aloud</strong><input type="checkbox" role="switch" checked={!!config.narrate} onChange={event => setConfig({ narrate: event.target.checked })} /></label>}
-          {mode !== 'free' && <label className="toggle-row"><strong>Advance automatically</strong><input type="checkbox" role="switch" checked={config.auto} onChange={event => setConfig({ auto: event.target.checked })} /></label>}
+          {mode !== 'free' && !unlimited && <label className="toggle-row"><strong>Advance automatically</strong><input type="checkbox" role="switch" checked={config.auto} onChange={event => setConfig({ auto: event.target.checked })} /></label>}
         </div>
       </details>
       <footer className="picker-start">
         {error && <p className="supporting" role="alert">{error}</p>}
-        {!custom && eligible.length > 0 && <p className="supporting" role="status">{eligible.length} {config.revision ? 'revision' : 'new'} {mode === 'shadowing' ? 'sentences' : 'prompts'} available · {Math.min(count, eligible.length)} in this lesson</p>}
-        <Button className="primary full" disabled={busy || !canStart} onClick={onStart}>{busy ? 'Creating lesson…' : `Start ${modeInfo[mode].title.toLowerCase()}`} <ArrowRight size={18} aria-hidden /></Button>
+        {!custom && eligible.length > 0 && <p className="supporting" role="status">{eligible.length} {revision ? 'revision' : 'new'} {mode === 'shadowing' ? 'sentences' : 'prompts'} available{!unlimited && ` · ${Math.min(count, eligible.length)} in this lesson`}</p>}
+        <Button className="primary full" disabled={busy || !canStart} onClick={onStart}>{busy ? 'Creating lesson…' : unlimited ? 'Start unlimited practice' : `Start ${modeInfo[mode].title.toLowerCase()}`} <ArrowRight size={18} aria-hidden /></Button>
       </footer>
     </div>
   </Sheet>

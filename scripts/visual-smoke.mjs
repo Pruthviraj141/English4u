@@ -1,7 +1,7 @@
-import { mkdir } from 'node:fs/promises'
+import { mkdir, readFile } from 'node:fs/promises'
 import { chromium, expect } from '@playwright/test'
 
-const browser = await chromium.launch()
+const browser = await chromium.launch({ executablePath: process.env.ENGLISH4U_CHROMIUM_PATH })
 const output = 'test-results/mobile'
 await mkdir(output, { recursive: true })
 try {
@@ -107,6 +107,38 @@ try {
     await nav.getByRole('button', { name: 'Settings', exact: true }).click()
     await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible()
     await shot('settings')
+    if (!dark) {
+      const library = JSON.parse(await readFile(new URL('../src/data/daily.json', import.meta.url), 'utf8'))
+      const links = JSON.parse(await readFile(new URL('../src/data/daily-journey.json', import.meta.url), 'utf8'))
+      const base = await Promise.all(['sentences', 'conversation'].map(async name =>
+        JSON.parse(await readFile(new URL(`../src/data/${name}.json`, import.meta.url), 'utf8'))))
+      const existingFood = base.flat().filter(item => item.topic === 'food' && item.difficulty === 'intermediate').map(item => item.id)
+      const freshFood = library.food.slice(0, 2)
+      await page.evaluate(({ existingFood, journeyFood, count }) => {
+        const profile = JSON.parse(localStorage.getItem('CapacitorStorage.profileId'))
+        const ids = [...existingFood, ...Array.from({ length: count - 2 }, (_, i) => `daily-food-${i + 3}`)]
+        localStorage.setItem(`CapacitorStorage.presented:${profile}`, JSON.stringify({ ids, generated: [] }))
+        const sentences = Object.groupBy(journeyFood, id => id.slice(0, -3))
+        localStorage.setItem(`CapacitorStorage.journey:${profile}`, JSON.stringify({ sentences, selectedChapter: 'everyday', lastLevel: '', scroll: {} }))
+      }, { existingFood, journeyFood: links.food.sentences, count: library.food.length })
+      await page.reload()
+      await nav.getByRole('button', { name: 'Practice', exact: true }).click()
+      await page.locator('.practice-shadowing').click()
+      await page.getByRole('button', { name: 'Food', exact: true }).click()
+      await page.getByRole('button', { name: 'Unlimited', exact: true }).click()
+      await expect(page.getByText('2 new sentences available')).toBeVisible()
+      await page.getByRole('button', { name: 'Start unlimited practice' }).click()
+      const lesson = page.locator('.sentence-card h1')
+      const first = await lesson.textContent()
+      if (!freshFood.includes(first)) throw new Error(`Unexpected first sentence: ${first}`)
+      await page.getByRole('button', { name: 'Skip', exact: true }).click()
+      await expect(page.getByRole('heading', { name: freshFood.find(text => text !== first), exact: true })).toBeVisible()
+      await page.getByRole('button', { name: 'Skip', exact: true }).click()
+      await expect(page.getByText(/end of the fresh sentences/)).toBeVisible()
+      await expect(page.getByRole('heading', { name: 'Session ended' })).toBeVisible()
+      await page.getByRole('button', { name: 'New lesson', exact: true }).click()
+      await expect(page.getByRole('button', { name: 'Start unlimited practice' })).toBeDisabled()
+    }
     await page.close()
   }
 } finally {

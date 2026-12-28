@@ -33,7 +33,8 @@ export interface SessionConfig extends Filters {
   auto: boolean
   narrate?: boolean
   replay?: boolean
-  durationMode?: 'time' | 'count'
+  durationMode?: 'time' | 'count' | 'unlimited'
+  refillWithAI?: boolean
   customTopic?: string
 }
 export interface Aggregate {

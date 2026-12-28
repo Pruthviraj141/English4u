@@ -51,12 +51,14 @@ function CountUp({ value, display = String, reduced = false }: { value: number; 
   }, [value, prefersReduced, reduced])
   return <span aria-label={display(value)}>{display(prefersReduced || reduced ? value : shown)}</span>
 }
-export function Report({ config, attempts, planned, voices, reduced, sound = true, coach, name, journey, onDone, onAgain, onNew }: {
+export function Report({ config, attempts, planned, endNotice, voices, reduced, sound = true, coach, name, journey, onDone, onAgain, onNew }: {
   journey?: JourneyResult
+  endNotice?: string
   config: SessionConfig; attempts: Attempt[]; planned: number; voices: Voice[]; reduced: boolean; sound?: boolean; coach: Settings['coach']; name: string; onDone: () => void; onAgain: () => void; onNew: () => void
 }) {
   const reducedMotion = useReducedMotion()
   const [playing, setPlaying] = useState('')
+  const [visibleAttempts, setVisibleAttempts] = useState(40)
   const [message, setMessage] = useState('')
   const media = useRef<HTMLAudioElement>(null)
   const playbackId = useRef(0)
@@ -72,7 +74,8 @@ export function Report({ config, attempts, planned, voices, reduced, sound = tru
   const hasSpeaking = completed.some(attempt => !!attempt.speech || !!attempt.recorded)
   const wpm = timedSeconds >= 10 && timedWords > 0 ? Math.round(timedWords * 60 / timedSeconds) : null
   const guided = config.mode === 'shadowing' && config.approach === 'guided'
-  const complete = hasSpeaking && completed.length >= planned
+  const unlimited = config.mode === 'shadowing' && config.durationMode === 'unlimited'
+  const complete = hasSpeaking && (unlimited || completed.length >= planned)
   const levelComplete = !!journey && journey.completed === 10
   const levelReport = !!journey && !journey.challenge
   const celebration = journey?.milestone ? 'Chapter complete'
@@ -125,11 +128,11 @@ export function Report({ config, attempts, planned, voices, reduced, sound = tru
         transition={{ type: 'spring', stiffness: 420, damping: 22, delay: .14 }}>
         {journey?.milestone ? 'Milestone' : complete ? 'Session Complete' : 'Great Practice'}
       </m.span>}
-      <p>{journey ? (journey.challenge ? `Level ${journey.level.number} · Speaking challenge` : `Fluency Journey · Level ${journey.level.number}`) : modeInfo[config.mode].title}</p>
+      <p>{journey ? (journey.challenge ? `Level ${journey.level.number} · Speaking challenge` : `Fluency Journey · Level ${journey.level.number}`) : unlimited ? 'Unlimited practice' : modeInfo[config.mode].title}</p>
       <h1>{celebration}</h1>
       <p>{journey?.milestone ? `10 levels completed in ${chapterFor(journey.level).title}.`
         : levelReport ? `${journey.completed} of 10 sentences practised in ${journey.level.title}.`
-        : hasSpeaking ? 'You made time to use your voice today.' : 'You can start a new practice whenever you’re ready.'}</p>
+        : endNotice || (hasSpeaking ? 'You made time to use your voice today.' : 'You can start a new practice whenever you’re ready.')}</p>
       {hasSpeaking && (score !== null ? (
         <ScoreRing value={score / 100} label={`${score} percent average word match`} color="var(--green)" />
       ) : (
@@ -163,7 +166,7 @@ export function Report({ config, attempts, planned, voices, reduced, sound = tru
         </div>}
       </section>}
     </> : <div className="report-actions">
-      <Button className="secondary" onClick={onAgain}><RotateCcw size={17} aria-hidden /> Practise again</Button>
+      {!unlimited && <Button className="secondary" onClick={onAgain}><RotateCcw size={17} aria-hidden /> Practise again</Button>}
       <Button className="secondary" onClick={onNew}>New lesson <ArrowRight size={17} aria-hidden /></Button>
       <Button className="primary" onClick={onDone}>Done</Button>
     </div>}
@@ -173,7 +176,7 @@ export function Report({ config, attempts, planned, voices, reduced, sound = tru
     <section className="section"><h2>{guided ? 'Sentence review' : config.mode === 'free' ? 'Your transcript' : 'Review your practice'}</h2>
       <p className="supporting">{guided ? 'Word match compares your recognised transcript with the reference. This measures which words were recognised.' : 'Transcripts are temporary. Review the words the recogniser captured.'}</p>
       {!attempts.length && <p className="supporting">No attempts were captured.</p>}
-      {attempts.map((attempt, index) => <article className="card review-card" key={attempt.item.id}>
+      {(unlimited ? attempts.slice(0, visibleAttempts) : attempts).map((attempt, index) => <article className="card review-card" key={attempt.item.id}>
         <header><h3>{index + 1}. {attempt.item.text}</h3>{config.mode === 'shadowing' && <Button className="icon-button" aria-label="Play reference" disabled={!native} onClick={() => void playback(attempt)}><Volume2 size={19} aria-hidden /></Button>}</header>
         {attempt.recording && <Button className="secondary" onClick={() => void playback(attempt, true)}><Headphones size={17} aria-hidden />{playing === `${attempt.item.id}-true` ? 'Stop playback' : 'Play my attempt'}</Button>}
         {attempt.evaluated ? <>
@@ -190,6 +193,7 @@ export function Report({ config, attempts, planned, voices, reduced, sound = tru
         {'outline' in attempt.item && attempt.item.outline && <details><summary>Reference answer outline</summary><p>{attempt.item.outline}</p></details>}
         {'sourceUrl' in attempt.item && attempt.item.sourceUrl && <a className="source-link" href={attempt.item.sourceUrl} target="_blank" rel="noreferrer">Tatoeba · {attempt.item.contributor} · {attempt.item.license}</a>}
       </article>)}
+      {unlimited && attempts.length > visibleAttempts && <Button className="secondary" onClick={() => setVisibleAttempts(count => count + 40)}>Show more sentences</Button>}
       <p role="status" className="supporting">{message}</p>
       <audio ref={media} onEnded={() => setPlaying('')} />
     </section>

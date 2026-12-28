@@ -3,6 +3,9 @@ import conversationData from './conversation.json'
 import sentenceData from './sentences.json'
 import promptData from './prompts.json'
 import connectedData from './connected.json'
+import dailyData from './daily.json'
+import dailyJourney from './daily-journey.json'
+import journeyCatalog from './journey.json'
 import { interviewAreas } from './interview-areas'
 import { words } from '../lib/scoring'
 
@@ -15,6 +18,7 @@ export type Mode = 'shadowing' | 'free' | 'interview'
 export interface Sentence {
   id: string
   topic: string
+  topics?: string[]
   text: string
   difficulty: Difficulty
   length: Length
@@ -59,12 +63,32 @@ const connected: Sentence[] = connectedData.flatMap(lesson => lesson.lines.map((
     sequence: lesson.id,
   }
 }))
-export const sentences = [...sentenceData as Sentence[], ...connected, ...conversationData as Sentence[]]
+const topicLinks: Record<string, { levels?: number[]; sentences?: string[]; omit?: string[] }> = dailyJourney
+const sharedJourney = journeyCatalog.chapters.flatMap(chapter => chapter.levels.flatMap(level =>
+  level.sentences.flatMap(sentence => {
+    const categories = Object.keys(topicLinks).filter(topic =>
+      topicLinks[topic].levels?.includes(level.number) || topicLinks[topic].sentences?.includes(sentence.id))
+    return categories.length ? [intermediateSentence(sentence.id, sentence.text, categories, level.grammarFocus)] : []
+  })))
+
+function intermediateSentence(id: string, text: string, categories: string[], tags: string[]): Sentence {
+  const wordCount = words(text).length
+  return {
+    id, text, topic: categories[0], topics: categories, wordCount, length: sentenceLength(wordCount),
+    difficulty: 'intermediate', source: 'original', tags,
+  }
+}
+const daily = Object.entries(dailyData).flatMap(([topic, texts]) => texts.map((text, index) =>
+  intermediateSentence(`daily-${topic}-${index + 1}`, text, [topic], ['daily-practice'])))
+// Keep superseded corpus audio in the pack, while excluding lines unsuited to daily practice.
+const omitted = new Set(Object.values(topicLinks).flatMap(link => link.omit ?? []))
+const curated = (sentenceData as Sentence[]).filter(sentence => !omitted.has(sentence.id))
+export const sentences = [...curated, ...connected, ...conversationData as Sentence[], ...sharedJourney, ...daily]
 export const prompts = promptData as Prompt[]
-export function availableItems({ mode, topic, difficulty, length, area, minWords, maxWords }: Filters) {
-  const pool = mode === 'shadowing' ? sentences : prompts.filter(item => item.mode === mode)
+export function availableItems({ mode, topic, difficulty, length, area, minWords, maxWords }: Filters, cached: readonly Sentence[] = []) {
+  const pool = mode === 'shadowing' ? [...sentences, ...cached] : prompts.filter(item => item.mode === mode)
   const areaIds = mode === 'interview' ? interviewAreas.find(option => option.id === area)?.ids : undefined
-  return pool.filter(item => (topic === 'any' || item.topic === topic)
+  return pool.filter(item => (topic === 'any' || item.topic === topic || ('topics' in item && item.topics?.includes(topic)))
     && (difficulty === 'any' || item.difficulty === difficulty)
     && (length === 'any' || !('length' in item) || item.length === length)
     && (!('wordCount' in item) || (item.wordCount >= (minWords ?? 4) && item.wordCount <= (maxWords ?? 28)))
@@ -72,8 +96,8 @@ export function availableItems({ mode, topic, difficulty, length, area, minWords
 }
 export type LessonItem = Sentence | Prompt
 
-export function selectItems(filters: Filters, count: number, seed: string, seen: ReadonlySet<string> = new Set()): LessonItem[] {
-  const pool = availableItems(filters).filter(item => filters.revision || !seen.has(item.id))
+export function selectItems(filters: Filters, count: number, seed: string, seen: ReadonlySet<string> = new Set(), cached: readonly Sentence[] = []): LessonItem[] {
+  const pool = availableItems(filters, cached).filter(item => filters.revision || !seen.has(item.id))
   if (!pool.length) return []
   // The seed changes per session. Items from one dialogue travel together in author order.
   let hash = 0

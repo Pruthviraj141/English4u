@@ -212,3 +212,57 @@ test('resolveSpeechMode preserves offline en-IN and falls back gracefully on oth
     allowNetwork: false,
   }), /unavailable/i)
 })
+
+test('each Daily Practice topic has at least 100 distinct selectable intermediate sentences', () => {
+  const daily = data('daily')
+  const links = data('daily-journey')
+  const connected = data('connected')
+  const conversation = data('conversation')
+  const course = data('journey').chapters.flatMap(chapter => chapter.levels)
+  const courseIds = new Set(course.flatMap(level => level.sentences.map(sentence => sentence.id)))
+  const normal = text => words(text).join(' ')
+  const seen = new Set([
+    ...sentences.map(item => normal(item.text)),
+    ...prompts.map(item => normal(item.text)),
+    ...conversation.map(item => normal(item.text)),
+    ...connected.flatMap(lesson => lesson.lines.map(([text]) => normal(text))),
+    ...course.flatMap(level => level.sentences.map(item => normal(item.text))),
+  ])
+  const topicIds = topics.map(topic => topic.id)
+  for (const [topic, texts] of Object.entries(daily)) {
+    assert.ok(topicIds.includes(topic), topic)
+    for (const text of texts) {
+      assert.match(text, /^[A-Z].+[.!?]$/u)
+      assert.ok(!seen.has(normal(text)), text)
+      seen.add(normal(text))
+    }
+  }
+  const counts = {}
+  for (const topic of topicIds) {
+    const link = links[topic]
+    for (const number of link.levels ?? []) assert.ok(course.some(level => level.number === number), `Unknown level ${number}`)
+    for (const id of link.sentences ?? []) assert.ok(courseIds.has(id), `Unknown sentence ${id}`)
+    const texts = [
+      ...[...sentences, ...conversation].filter(item => item.topic === topic && item.difficulty === 'intermediate' && !link.omit?.includes(item.id)).map(item => item.text),
+      ...connected.filter(item => item.topic === topic && item.difficulty === 'intermediate').flatMap(item => item.lines.map(([text]) => text)),
+      ...course.flatMap(level => level.sentences.filter(sentence =>
+        link.levels?.includes(level.number) || link.sentences?.includes(sentence.id)).map(sentence => sentence.text)),
+      ...daily[topic] ?? [],
+    ]
+    const cap = texts.filter(text => words(text).length >= 4 && words(text).length <= 28)
+    const unique = new Set(cap.map(normal))
+    assert.equal(unique.size, cap.length, topic)
+    assert.ok(unique.size >= 100, `${topic} only has ${unique.size} eligible sentences`)
+    counts[topic] = unique.size
+  }
+  console.log('Intermediate topic coverage:', counts)
+})
+
+test('unlimited refill waits without opening the microphone and can pause or finish', () => {
+  assert.equal(nextStage('ready', 'refilling'), 'refilling')
+  assert.equal(nextStage('refilling', 'listening'), 'refilling')
+  assert.equal(nextStage('refilling', 'paused'), 'paused')
+  assert.equal(nextStage('paused', 'refilling'), 'refilling')
+  assert.equal(nextStage('refilling', 'ready'), 'ready')
+  assert.equal(nextStage('refilling', 'completed'), 'completed')
+})

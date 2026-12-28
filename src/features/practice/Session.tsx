@@ -18,17 +18,22 @@ import { nextStage, type Stage } from './state'
 const praisePool = ['Nice!', 'Smooth!', 'Great flow!', 'Spot on!', 'Clean!']
 const stageCopy: Record<Stage, string> = {
   countdown: 'Get ready', ready: 'Ready when you are', playing: 'Listen', preparing: 'Your turn',
-  listening: 'Listening…', processing: 'Capturing your answer…', paused: 'Practice paused',
+  listening: 'Listening…', processing: 'Capturing your answer…', refilling: 'Finding fresh sentences…', paused: 'Practice paused',
   review: 'Great, keep going', completed: 'Session complete', error: 'Try again when you’re ready',
 }
-const activeStages: Stage[] = ['countdown', 'playing', 'preparing', 'listening', 'processing']
+const activeStages: Stage[] = ['countdown', 'playing', 'preparing', 'listening', 'processing', 'refilling']
 
-export function Session({ id, config, items, settings, voices, parked, onPark, onClose, onAgain, onNew, onComplete, onPresented, setBack, journey }: {
+export function Session({ id, config, items: initialItems, settings, voices, parked, onPark, onClose, onAgain, onNew, onComplete, onPresented, onRefill, setBack, journey }: {
   id: string; config: SessionConfig; items: LessonItem[]; settings: Settings; voices: Voice[]; parked: boolean
   onPark: () => void; onClose: () => void; onAgain: () => void; onNew: () => void
+  onRefill?: (signal: AbortSignal) => Promise<LessonItem[]>
   journey?: JourneyResult & { onAccepted: (id: string) => void }
   onComplete: (entry: Aggregate) => void; onPresented: (item: LessonItem) => void; setBack: (handler: (() => void) | null) => void
 }) {
+  const [items, setItems] = useState(initialItems)
+  const itemsRef = useRef(initialItems)
+  const waitingForBatch = useRef(false)
+  const [endNotice, setEndNotice] = useState('')
   const [stage, setStage] = useState<Stage>('ready')
   const [index, setIndex] = useState(0)
   const [attempts, setAttempts] = useState<Attempt[]>([])
@@ -75,6 +80,7 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
   const controlsRef = useRef<HTMLDivElement>(null)
   const reenter = useRef<() => void>(() => {})
   const shadow = config.mode === 'shadowing'
+  const unlimited = shadow && config.durationMode === 'unlimited'
   const along = shadow && config.approach === 'along'
   const cloud = !journey && !along && !nativeOverride && settings.coach.transcription && !!settings.coach.endpoint && !!settings.coach.token
   const item = items[index]
@@ -164,9 +170,9 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
   }, [setBack, parked, exit, pause, onClose])
 
   useEffect(() => {
-    if (isJourney || parked || stage === 'completed') return
+    if (parked || stage === 'completed' || journey?.challenge) return
     onPresented(item)
-  }, [isJourney, item, parked, stage, onPresented])
+  }, [journey?.challenge, item, parked, stage, onPresented])
 
   useEffect(() => {
     const upcoming = items[index + 1]
@@ -211,7 +217,7 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
       days[date] = { completed: value.completed + 1, seconds: value.seconds + result.seconds }
     }
     onComplete({
-      id, mode: config.mode, date: dayKey(), planned: items.length, completed: practiced.length, finished, days,
+      id, mode: config.mode, date: dayKey(), planned: unlimited ? results.length : itemsRef.current.length, completed: practiced.length, finished, days,
       seconds: practiced.reduce((sum, result) => sum + result.seconds, 0),
       ...(scores.length ? { score: Math.round(scores.reduce((sum, value) => sum + value, 0) / scores.length) } : {}),
     })
@@ -226,9 +232,10 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
         : { ...result, evaluated: align(result.item.text, result.speech) })
       : results
     move('completed')
+    waitingForBatch.current = false
     setExit(false)
     setAttempts(scored)
-    recordProgress(scored, scored.length >= items.length)
+    recordProgress(scored, unlimited || scored.length >= itemsRef.current.length)
     if (scored.some(result => result.speech || result.recorded)) tap(settings.haptics)
   }
   function forgetRecording(result: Attempt | null) {
@@ -237,18 +244,60 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
     urls.current.delete(result.recording)
     result.recording = undefined
   }
+  async function refill() {
+    if (!waitingForBatch.current || !onRefill || !['ready', 'paused'].includes(stageRef.current)) return
+    move('refilling')
+    const token = operation.current
+    const controller = new AbortController()
+    upload.current = controller
+    try {
+      await stopping.current
+      if (token !== operation.current) return
+      const fresh = await onRefill(controller.signal)
+      if (token !== operation.current) return
+      if (!fresh.length) throw new Error('No fresh sentences remain for this selection.')
+      const extended = [...itemsRef.current, ...fresh]
+      itemsRef.current = extended
+      setItems(extended)
+      waitingForBatch.current = false
+      indexRef.current++
+      setIndex(indexRef.current)
+      move('ready')
+      void run(extended[indexRef.current])
+    } catch (failure) {
+      if (token !== operation.current) return
+      setEndNotice(failure instanceof Error && !(failure instanceof TypeError)
+        ? failure.message : 'Fresh sentences are unavailable right now. Choose another topic to continue.')
+      finishSession(attemptsRef.current)
+    } finally {
+      if (upload.current === controller) upload.current = null
+    }
+  }
   function advance(result: Attempt, continueAutomatically = config.auto || config.mode === 'free') {
-    if (stageRef.current === 'completed' || items[indexRef.current].id !== result.item.id) return
+    if (stageRef.current === 'completed' || waitingForBatch.current || itemsRef.current[indexRef.current].id !== result.item.id) return
     const updated = [...attemptsRef.current, result]
     attemptsRef.current = updated
-    if (indexRef.current + 1 >= items.length) { finishSession(updated); return }
+    if (indexRef.current + 1 >= itemsRef.current.length) {
+      if (!unlimited || !onRefill) {
+        if (unlimited) setEndNotice('You’ve reached the end of the fresh sentences in this selection. Choose another topic to keep going.')
+        finishSession(updated)
+        return
+      }
+      recordProgress(updated, false)
+      stop()
+      resetTurn()
+      waitingForBatch.current = true
+      move('ready')
+      void refill()
+      return
+    }
     recordProgress(updated, false)
     stop()
     indexRef.current++
     setIndex(indexRef.current)
     resetTurn()
     move('ready')
-    if (continueAutomatically) void run(items[indexRef.current])
+    if (continueAutomatically) void run(itemsRef.current[indexRef.current])
   }
   async function confirm(result: Attempt) {
     settleClock()
@@ -256,8 +305,8 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
     const firstConfirmation = pendingRef.current !== result
     pendingRef.current = result
     setPending(result)
-    if (journey && firstConfirmation && !result.skipped && (words(result.speech).length > 0 || result.recorded)) {
-      journey.onAccepted(result.item.id)
+    if ((journey || unlimited) && firstConfirmation && !result.skipped && (words(result.speech).length > 0 || result.recorded)) {
+      journey?.onAccepted(result.item.id)
       recordProgress([...attemptsRef.current, result], false)
     }
     if (firstConfirmation && !result.skipped) {
@@ -534,17 +583,18 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
   }
 
   function resume() {
+    if (waitingForBatch.current) { void refill(); return }
     if (pendingRef.current) {
       move('review')
       void confirm(pendingRef.current)
       return
     }
-    void run(items[indexRef.current])
+    void run(itemsRef.current[indexRef.current])
   }
   reenter.current = resume
   const busy = activeStages.includes(stage)
   const accent = modeInfo[config.mode].accent
-  const topic = topics.find(entry => entry.id === item.topic)
+  const topic = topics.find(entry => entry.id === config.topic) ?? topics.find(entry => entry.id === item.topic)
   const leave = () => { pause(); setExit(true) }
   const showText = !shadow || config.subtitles
   const phrases = isJourney && shadow ? item.text.split(/(?<=[,;]) +/) : []
@@ -573,18 +623,21 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
       ? phrases.map((phrase, i) => <span key={i}>{i > 0 && <span className="journey-phrase-divider" aria-hidden> / </span>}{phrase}</span>)
       : item.text
   }
-  const savingTurn = isJourney && !!pending
+  const savingTurn = waitingForBatch.current || ((isJourney || unlimited) && !!pending)
   const dot = stage === 'listening' || (along && stage === 'playing')
 
   return <section className={`session-view session-${accent}`} hidden={parked}>
-    {stage === 'completed' ? <Report config={config} attempts={attempts} planned={items.length} voices={voices} coach={settings.coach} name={settings.name}
+    {stage === 'completed' ? <Report config={config} attempts={attempts} planned={unlimited ? attempts.length : items.length} endNotice={endNotice} voices={voices} coach={settings.coach} name={settings.name}
       journey={journey} reduced={settings.reduced} sound={settings.sound !== false} onDone={onClose} onAgain={onAgain} onNew={onNew} /> : <>
       <header className="session-header"><IconButton label="Leave practice" onClick={leave}><ArrowLeft size={23} aria-hidden /></IconButton>
-        <div><strong>{isJourney ? 'Fluency Journey' : modeInfo[config.mode].title}</strong><small>{journey ? `Level ${journey.level.number}${journey.challenge ? ' · Speaking challenge' : ''}` : topic?.short ?? (config.topic === 'custom' ? 'Custom topic' : '')}</small></div>
-        <span aria-label={`Exercise ${index + 1} of ${items.length}`}>{index + 1}/{items.length}</span>
+        <div><strong>{isJourney ? 'Fluency Journey' : unlimited ? 'Unlimited practice' : modeInfo[config.mode].title}</strong><small>{journey ? `Level ${journey.level.number}${journey.challenge ? ' · Speaking challenge' : ''}` : topic?.short ?? (config.topic === 'custom' ? 'Custom topic' : '')}</small></div>
+        <span aria-label={unlimited ? `Sentence ${index + 1}` : `Exercise ${index + 1} of ${items.length}`}>{unlimited ? `#${index + 1}` : `${index + 1}/${items.length}`}</span>
       </header>
-      <div className="unit-track" aria-hidden>{items.map((entry, i) => <m.span key={entry.id} className={`${i < index && (!isJourney || !attemptsRef.current[i]?.skipped) ? 'filled' : i === index ? 'filled current' : ''}`}
-        initial={false} animate={{ scaleX: i <= index ? 1 : .98, opacity: i === index ? .92 : 1 }} transition={spring} />)}</div>
+      <div className="unit-track" aria-hidden>{(unlimited ? items.slice(index - index % 8, index - index % 8 + 8) : items).map((entry, offset) => {
+        const i = unlimited ? index - index % 8 + offset : offset
+        return <m.span key={entry.id} className={`${i < index && (!isJourney || !attemptsRef.current[i]?.skipped) ? 'filled' : i === index ? 'filled current' : ''}`}
+        initial={false} animate={{ scaleX: i <= index ? 1 : .98, opacity: i === index ? .92 : 1 }} transition={spring} />
+      })}</div>
       <div className="card-deck">
         <AnimatePresence mode="popLayout" initial={false}>
           <m.div key={item.id} className={`sentence-card${stage === 'review' ? ' card-complete' : ''}`}
@@ -629,7 +682,7 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
             }}>
             {stage === 'countdown' ? <span className="countdown">1</span> : stage === 'review' ? <Check size={37} aria-hidden /> :
               stage === 'playing' ? <AudioLines size={39} aria-hidden /> : stage === 'listening' ? <Mic size={38} aria-hidden /> :
-                stage === 'processing' ? <Pause size={32} aria-hidden /> : <Play size={33} fill="currentColor" aria-hidden />}
+                (stage === 'processing' || stage === 'refilling') ? <Pause size={32} aria-hidden /> : <Play size={33} fill="currentColor" aria-hidden />}
           </m.button>
           <Illustration
             className={`session-companion stage-${stage}`}

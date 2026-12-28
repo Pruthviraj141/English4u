@@ -5,8 +5,8 @@ import { Activity, House, Mic, Settings2 } from 'lucide-react'
 import { LazyMotion, MotionConfig, domLayout } from 'motion/react'
 import { Button, ScreenMotion, Sheet } from './components/ui'
 import { Welcome } from './components/Welcome'
-import { availableItems, selectItems, sentenceLength, sentences, prompts, type LessonItem, type Mode } from './data/content'
-import { chapterFor, journeyItems, type JourneyLevel } from './data/journey'
+import { availableItems, selectItems, sentenceLength, sentences, prompts, topics, type LessonItem, type Mode, type Sentence } from './data/content'
+import { chapterFor, journeyItems, journeyLevels, type JourneyLevel } from './data/journey'
 import { Journey } from './features/journey/Journey'
 import { acceptJourneySentence, emptyJourney, levelCount, suggestedLevel, type JourneyProgress } from './features/journey/progress'
 import { Configure } from './features/practice/Configure'
@@ -66,6 +66,8 @@ export default function App() {
   const seenRef = useRef(new Set<string>())
   const generatedHistory = useRef<ReturnType<typeof sentenceFingerprint>[]>([])
   const historyKey = useRef('')
+  const dailyKey = useRef('')
+  const cachedSentences = useRef<Sentence[]>([])
   const generation = useRef<AbortController | null>(null)
   const lastConfigs = useRef<Partial<Record<Mode, SessionConfig>>>({})
   const entriesRef = useRef<Aggregate[]>([])
@@ -85,16 +87,20 @@ export default function App() {
       const learner = profileId || crypto.randomUUID()
       const key = `presented:${learner}`
       const courseKey = `journey:${learner}`
-      const [presented, course] = profileId ? await Promise.all([
+      const cacheKey = `daily:${learner}`
+      const [presented, course, cached] = profileId ? await Promise.all([
         read<{ ids: string[]; generated: ReturnType<typeof sentenceFingerprint>[] }>(key, { ids: [], generated: [] }),
         read<JourneyProgress>(courseKey, emptyJourney),
-      ]) : [{ ids: [], generated: [] }, emptyJourney]
+        read<Sentence[]>(cacheKey, []),
+      ]) : [{ ids: [], generated: [] }, emptyJourney, []]
       if (!alive) return
       journeyKey.current = courseKey
       journeyRef.current = course
       setJourney(course)
       historyKey.current = key
-      seenRef.current = new Set(presented.ids)
+      dailyKey.current = cacheKey
+      cachedSentences.current = cached
+      seenRef.current = new Set([...presented.ids, ...Object.values(course.sentences).flat()])
       setSeen(seenRef.current)
       generatedHistory.current = presented.generated
       const migrated = saved.practiceVersion !== defaults.practiceVersion
@@ -193,12 +199,12 @@ export default function App() {
     const last = lastConfigs.current[mode]
     return {
       mode, topic: topic ?? last?.topic ?? (mode === 'shadowing' ? 'everyday' : 'any'),
-      difficulty: last?.difficulty ?? 'beginner', length: last?.length ?? 'any',
+      difficulty: last?.difficulty ?? (mode === 'shadowing' ? 'intermediate' : 'beginner'), length: last?.length ?? 'any',
       count: last?.count ?? (mode === 'interview' ? 2 : 8),
       minutes: last?.minutes ?? settings.minutes, approach: last?.approach ?? 'guided',
       voice: last?.voice ?? settings.voice, accent: last?.accent ?? settings.accent, rate: last?.rate ?? settings.rate,
       subtitles: last?.subtitles ?? settings.subtitles, auto: last?.auto ?? settings.auto,
-      durationMode: last?.durationMode ?? 'time', narrate: last?.narrate ?? mode === 'interview',
+      durationMode: last?.durationMode ?? 'time', refillWithAI: last?.refillWithAI, narrate: last?.narrate ?? mode === 'interview',
       replay: last?.replay ?? true, area: topic ? '' : last?.area, patterns: last?.patterns,
       minWords: last?.minWords, maxWords: last?.maxWords,
     }
@@ -285,21 +291,70 @@ export default function App() {
     updateJourney(updated)
     if (levelCount(updated, level) === 10 && chapterFor(level).levels.every(entry => levelCount(updated, entry) === 10)) setMilestone(active.id)
   }
+  async function generateDaily(next: SessionConfig, signal: AbortSignal): Promise<Sentence[]> {
+    const { generateLesson } = await import('./services/coach')
+    const difficulty = next.difficulty === 'any' ? 'intermediate' : next.difficulty
+    const topic = topics.find(entry => entry.id === next.topic)?.name ?? 'Everyday conversations'
+    const generated = await generateLesson(settings.coach, {
+      mode: 'shadowing', topic, difficulty, count: 8, length: next.length,
+      minWords: next.minWords, maxWords: next.maxWords,
+    }, signal)
+    signal.throwIfAborted()
+    const comparison = [
+      ...generatedHistory.current,
+      ...[...sentences, ...prompts, ...cachedSentences.current].map(item => sentenceFingerprint(item.text)),
+      ...journeyLevels.flatMap(level => level.sentences.map(item => sentenceFingerprint(item.text))),
+    ]
+    const fresh: Sentence[] = []
+    for (const item of generated) {
+      const fingerprint = sentenceFingerprint(item.text)
+      const id = `ai-${fingerprint.id}`
+      if (seenRef.current.has(id) || comparison.some(previous => similarFingerprint(previous, fingerprint))) continue
+      comparison.push(fingerprint)
+      const wordCount = words(item.text).length
+      fresh.push({
+        id, text: item.text, topic: next.topic, difficulty, wordCount,
+        length: sentenceLength(wordCount), tags: ['daily-practice'], source: 'ai',
+      })
+    }
+    if (!fresh.length) throw new Error('The AI batch was too similar to the library. Choose another topic or try again later.')
+    const cached = [...cachedSentences.current, ...fresh]
+    try { await save(dailyKey.current, cached) } catch { throw new Error('Fresh sentences could not be saved on this device.') }
+    cachedSentences.current = cached
+    return fresh
+  }
   async function start(next: SessionConfig) {
     if (generation.current) return
     setLessonError('')
     const id = crypto.randomUUID()
+    const unlimited = next.mode === 'shadowing' && next.topic !== 'custom' && next.durationMode === 'unlimited'
+    if (unlimited) next = { ...next, auto: true, revision: false }
     const count = next.mode === 'free' ? 1 : next.mode === 'shadowing' && next.durationMode === 'time' ? next.minutes * 2 : next.count
     if (next.topic !== 'custom') {
-      const selected = selectItems(next, Math.min(40, count), id, seenRef.current)
-      if (!selected.length) {
-        setConfig(next)
-        setLessonError(availableItems(next).length
+      const selected = selectItems(next, unlimited ? Infinity : Math.min(40, count), id, seenRef.current, cachedSentences.current)
+      if (selected.length) {
+        begin(next, id, selected)
+        return
+      }
+      setConfig(next)
+      if (!unlimited || !next.refillWithAI || !settings.coach.endpoint || !settings.coach.token) {
+        setLessonError(availableItems(next, cachedSentences.current).length
           ? 'You’ve seen every exercise in this selection. Choose another topic, a custom lesson, or an explicit revision round.'
           : 'This selection has no exercises. Try another topic or sentence length at the same level.')
         return
       }
-      begin(next, id, selected)
+      const controller = new AbortController()
+      generation.current = controller
+      setGenerating(true)
+      try {
+        const fresh = await generateDaily(next, controller.signal)
+        if (generation.current === controller) begin(next, id, fresh)
+      } catch (failure) {
+        if (generation.current === controller) setLessonError(failure instanceof Error && !(failure instanceof TypeError)
+          ? failure.message : 'Fresh sentences aren’t available. Choose another topic to keep practising.')
+      } finally {
+        if (generation.current === controller) { generation.current = null; setGenerating(false) }
+      }
       return
     }
     if (next.difficulty === 'any') {
@@ -320,7 +375,7 @@ export default function App() {
       }, controller.signal)
       if (generation.current !== controller) return
       const difficulty = next.difficulty
-      const comparison = [...generatedHistory.current, ...(next.mode === 'shadowing' ? sentences : prompts).map(item => sentenceFingerprint(item.text))]
+      const comparison = [...generatedHistory.current, ...(next.mode === 'shadowing' ? [...sentences, ...cachedSentences.current, ...journeyLevels.flatMap(level => level.sentences)] : prompts).map(item => sentenceFingerprint(item.text))]
       const fresh = generated.filter(item => !comparison.some(previous => similarFingerprint(previous, sentenceFingerprint(item.text))))
       if (!fresh.length) throw new Error('That generated lesson was too similar to previous or curated material. Try a more specific topic.')
       if (fresh.length < generated.length) setMessage('Similar exercises were left out of this custom lesson.')
@@ -388,6 +443,8 @@ export default function App() {
         <main id="main" tabIndex={-1} className={sessionOpen || journeyOpen ? 'session-main' : ''}>
           {active && <Session key={active.id} {...active} settings={settings} voices={voices} parked={parked}
             onPark={park} onClose={closeSession} setBack={setSessionBack} onComplete={complete} onPresented={presented}
+            onRefill={active.config.durationMode === 'unlimited' && active.config.refillWithAI && settings.coach.endpoint && settings.coach.token
+              ? signal => generateDaily(active.config, signal) : undefined}
             journey={active.journey ? {
               ...active.journey, completed: levelCount(journey, active.journey.level),
               milestone: milestone === active.id, nextNumber: nextJourney?.number, onAccepted: acceptJourney,
@@ -396,6 +453,7 @@ export default function App() {
             } : undefined}
             onAgain={() => {
               if (active.journey) beginJourney(active.journey.level, active.journey.challenge)
+              else if (active.config.durationMode === 'unlimited') void start(active.config)
               else begin(active.config, crypto.randomUUID(), active.items)
             }}
             onNew={() => {
@@ -422,7 +480,7 @@ export default function App() {
           if (generation.current) return
           setLessonError('')
           setConfig(current => current ? { ...current, ...patch } : null)
-        }} voices={voices} seen={seen} aiReady={!!(settings.coach.endpoint && settings.coach.token)} busy={generating}
+        }} voices={voices} seen={seen} cached={cachedSentences.current} aiReady={!!(settings.coach.endpoint && settings.coach.token)} busy={generating}
           error={lessonError} onClose={closePicker} onStart={() => void start(config)} />}
         {replace && <Sheet title="Start a new practice?" onClose={() => setReplace(null)}>
           <p className="sheet-note">Starting a new practice discards the unfinished session currently in memory.</p>
