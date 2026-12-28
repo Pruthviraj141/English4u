@@ -1,6 +1,6 @@
 import { ArrowRight, Headphones } from 'lucide-react'
 import { Button, Segments, Sheet, modeInfo } from '../../components/ui'
-import { availableItems, difficulties, topics, type Mode } from '../../data/content'
+import { availableItems, topics, type Mode } from '../../data/content'
 import { interviewAreas } from '../../data/interview-areas'
 import { rates, voiceName } from '../../screens/Settings'
 import type { Voice } from '../../services/audio'
