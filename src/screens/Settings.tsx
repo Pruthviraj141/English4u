@@ -3,7 +3,7 @@ import { Check, Headphones, Mic, Play, SlidersHorizontal, Sparkles, Trash2, User
 import { Button, Heading, Sheet } from '../components/ui'
 import { developerCredit } from '../components/Welcome'
 import { topics } from '../data/content'
-import { native, say, selectedVoice, stopVoice, studioVoices, type Voice } from '../services/audio'
+import { getAvailableStudioVoices, native, say, selectedVoice, stopVoice, type StudioVoice, type Voice } from '../services/audio'
 import { speechStatus } from '../services/speech'
 import type { Settings as Preferences } from '../services/storage'
 
@@ -26,8 +26,14 @@ export function Settings({ settings, onChange, onClear, voices, onBackDialog }: 
   const [message, setMessage] = useState('')
   const [preview, setPreview] = useState(false)
   const [aiOpen, setAiOpen] = useState(false)
+  const [availableVoices, setAvailableVoices] = useState<StudioVoice[]>([])
   const previewId = useRef(0)
   const locale = settings.locale
+  useEffect(() => {
+    let active = true
+    void getAvailableStudioVoices().then(list => { if (active) setAvailableVoices(list) })
+    return () => { active = false }
+  }, [])
   useEffect(() => {
     let active = true
     const refresh = () => { if (!document.hidden) void speechStatus(locale).then(result => { if (active) setStatus(result) }).catch(() => { if (active) setStatus(undefined) }) }
@@ -69,8 +75,8 @@ export function Settings({ settings, onChange, onClear, voices, onBackDialog }: 
       })}</div></div>
     </section>
     <section className="card settings-section"><h2><Headphones size={20} aria-hidden /> Narrator</h2>
-      <label className="field">English voice<select value={selectedVoice(settings.voice, voices)} onChange={event => onChange({ voice: event.target.value })}>
-        <option value="">Automatic voice</option>{studioVoices.map(voice => <option key={voice.key} value={voice.key}>{voice.label}</option>)}{voices.map(voice => <option key={voice.voiceURI} value={voice.voiceURI}>{voiceName(voice)}</option>)}
+      <label className="field">English voice<select value={selectedVoice(settings.voice, voices, availableVoices)} onChange={event => onChange({ voice: event.target.value })}>
+        <option value="">Automatic voice</option>{availableVoices.map(voice => <option key={voice.key} value={voice.key}>{voice.label}</option>)}{voices.map(voice => <option key={voice.voiceURI} value={voice.voiceURI}>{voiceName(voice)}</option>)}
       </select></label>
       <label className="field">Preferred accent<select value={settings.accent ?? 'auto'} onChange={event => onChange({ accent: event.target.value as Preferences['accent'], voice: '' })}>
         <option value="auto">Automatic</option><option value="us">American English</option><option value="gb">British English</option>

@@ -39,8 +39,26 @@ export const studioVoices = [
   { key: 'kokoro:us', label: 'Kokoro · American English' },
   { key: 'kokoro:gb', label: 'Kokoro · British English' },
 ] as const
-export function selectedVoice(key: string, voices: Voice[]) {
-  return studioVoices.some(voice => voice.key === key) || voices.some(voice => voice.voiceURI === key) ? key : ''
+export type StudioVoice = (typeof studioVoices)[number]
+let availableStudio: Promise<StudioVoice[]> | undefined
+export function getAvailableStudioVoices(): Promise<StudioVoice[]> {
+  if (!availableStudio) {
+    availableStudio = Promise.all(studioVoices.map(async voice => {
+      const accent = voice.key.split(':')[1]
+      try {
+        const res = await fetch(new URL(`narration/${accent}/index.json`, document.baseURI))
+        if (!res.ok) return null
+        const data = await res.json() as Record<string, string>
+        return Object.keys(data).length > 0 ? voice : null
+      } catch {
+        return null
+      }
+    })).then(list => list.filter((voice): voice is StudioVoice => voice !== null))
+  }
+  return availableStudio
+}
+export function selectedVoice(key: string, voices: Voice[], available: readonly StudioVoice[] = studioVoices) {
+  return available.some(voice => voice.key === key) || voices.some(voice => voice.voiceURI === key) ? key : ''
 }
 function getAccent(key: string, accent?: Accent) {
   if (key === 'kokoro:us') return 'us'

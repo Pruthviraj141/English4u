@@ -1,9 +1,10 @@
+import { useEffect, useState } from 'react'
 import { ArrowRight, Headphones } from 'lucide-react'
 import { Button, Segments, Sheet, modeInfo } from '../../components/ui'
 import { availableItems, topics, type Mode } from '../../data/content'
 import { interviewAreas } from '../../data/interview-areas'
 import { rates, voiceName } from '../../screens/Settings'
-import { selectedVoice, studioVoices, type Voice } from '../../services/audio'
+import { getAvailableStudioVoices, selectedVoice, type StudioVoice, type Voice } from '../../services/audio'
 import type { SessionConfig } from '../../services/storage'
 
 const levels = [
@@ -17,6 +18,12 @@ export function Configure({ config, setConfig, voices, seen, aiReady, busy, erro
   config: SessionConfig; setConfig: (patch: Partial<SessionConfig>) => void; voices: Voice[];
   seen: ReadonlySet<string>; aiReady: boolean; busy: boolean; error: string; onClose: () => void; onStart: () => void
 }) {
+  const [availableVoices, setAvailableVoices] = useState<StudioVoice[]>([])
+  useEffect(() => {
+    let active = true
+    void getAvailableStudioVoices().then(list => { if (active) setAvailableVoices(list) })
+    return () => { active = false }
+  }, [])
   const { mode } = config
   const custom = config.topic === 'custom'
   const matching = availableItems(config)
@@ -99,8 +106,8 @@ export function Configure({ config, setConfig, voices, seen, aiReady, busy, erro
       </div>}
       <details className="picker-details"><summary>Practice settings</summary>
         <div className="config-fields">
-          <label className="field">Narrator voice<select value={selectedVoice(config.voice, voices)} onChange={event => setConfig({ voice: event.target.value })}>
-            <option value="">Automatic voice</option>{studioVoices.map(voice => <option key={voice.key} value={voice.key}>{voice.label}</option>)}{voices.map(voice => <option key={voice.voiceURI} value={voice.voiceURI}>{voiceName(voice)}</option>)}
+          <label className="field">Narrator voice<select value={selectedVoice(config.voice, voices, availableVoices)} onChange={event => setConfig({ voice: event.target.value })}>
+            <option value="">Automatic voice</option>{availableVoices.map(voice => <option key={voice.key} value={voice.key}>{voice.label}</option>)}{voices.map(voice => <option key={voice.voiceURI} value={voice.voiceURI}>{voiceName(voice)}</option>)}
           </select></label>
           <label className="field">Narration speed<select value={Math.min(1, config.rate)} onChange={event => setConfig({ rate: Number(event.target.value) })}>
             {rates.map(rate => <option key={rate.value} value={rate.value}>{rate.label}</option>)}

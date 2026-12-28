@@ -3,6 +3,9 @@ name: English4u Android
 on:
   push:
     branches: [main, english4u-phase-2]
+    paths-ignore:
+      - 'PROJECT_STATUS.md'
+      - '.github/workflows/narration.yml'
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -15,45 +18,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  narration:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    strategy:
-      matrix:
-        accent: [us, gb]
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
-        id: narration-cache
-        with:
-          path: public/narration
-          key: kokoro-voices-v1-${{ matrix.accent }}-${{ hashFiles('scripts/generate-narration.py', 'scripts/narration-requirements.txt', 'src/data/sentences.json', 'src/data/conversation.json', 'src/data/connected.json', 'src/data/prompts.json') }}
-          restore-keys: kokoro-voices-v1-${{ matrix.accent }}-
-      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
-        if: steps.narration-cache.outputs.cache-hit != 'true'
-        with:
-          python-version: '3.11'
-          cache: pip
-          cache-dependency-path: scripts/narration-requirements.txt
-      - name: Generate Kokoro clips
-        if: steps.narration-cache.outputs.cache-hit != 'true'
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq espeak-ng ffmpeg
-          pip install torch==2.6.0 --index-url https://download.pytorch.org/whl/cpu
-          pip install -r scripts/narration-requirements.txt
-          python scripts/generate-narration.py "${{ matrix.accent }}"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: English4u-narration-${{ matrix.accent }}
-          path: public/narration/
-          compression-level: 0
-          if-no-files-found: error
-
   build:
-    needs: narration
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -95,17 +60,12 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm test
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          pattern: English4u-narration-*
-          merge-multiple: true
-          path: public/narration
       - run: npm run build
       - run: npx --no-install cap sync android
       - name: Assemble debug APK
         working-directory: android
         run: ./gradlew --no-daemon assembleDebug
-      - name: Confirm both voice packs are in the APK
+      - name: Confirm voice packs are in the APK
         run: python scripts/check-narration.py android/app/build/outputs/apk/debug/app-debug.apk
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
