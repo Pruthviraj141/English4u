@@ -2,6 +2,7 @@ import { SpeechRecognition } from '@capgo/capacitor-speech-recognition'
 import { registerPlugin, type PluginListenerHandle } from '@capacitor/core'
 import { words } from '../lib/scoring'
 import {
+  NO_SPEECH_TIMEOUT_MS,
   adaptiveVoiceThresholds,
   combineTranscript,
   endpointSilenceMs,
@@ -43,12 +44,13 @@ export async function prepareSpeech(locale: string, allowNetwork: boolean): Prom
   return resolution
 }
 export interface Capture {
-  result: Promise<{ text: string; seconds: number; instant?: boolean }>
+  result: Promise<{ text: string; seconds: number }>
   finish: () => void
   cancel: () => Promise<void>
 }
 export interface ListenOptions {
   targetText?: string
+  noSpeechMs?: number
   onPartial?: (text: string) => void
 }
 export class NoSpeech extends Error {
@@ -58,8 +60,6 @@ export class NoSpeech extends Error {
 export class RecognitionInterrupted extends Error {}
 
 let recognizerBlocked = false
-// Tracks background mic release after an instant Duolingo-style advance so the
-// next microphone start (or narrator handoff) never overlaps a live recognizer.
 let pendingRelease: Promise<void> = Promise.resolve()
 
 export function listen(
@@ -75,11 +75,12 @@ export function listen(
   const handles: PluginListenerHandle[] = []
   const targetText = options.targetText?.trim() ?? ''
   const hasTarget = targetText.length > 0
+  const noSpeechMs = options.noSpeechMs ?? NO_SPEECH_TIMEOUT_MS
   let cancelled = false
   let startRequested = false
   let settled = false
-  let instantTriggered = false
   let sessionId: number | undefined
+  let heardSpeech = false
   let voicedMs = 0
   let lastLevelAt = 0
   let lastWasVoiced = false
@@ -90,37 +91,43 @@ export function listen(
   let latestTranscript = ''
   let lastErrorCode = ''
   let lastErrorMessage = ''
+  let noSpeechTimer: ReturnType<typeof setTimeout> | undefined
   let silenceTimer: ReturnType<typeof setTimeout> | undefined
   let finishDelayTimer: ReturnType<typeof setTimeout> | undefined
   let timer: ReturnType<typeof setTimeout>
   let stopDeadline: ReturnType<typeof setTimeout>
   let terminated!: () => void
   const released = new Promise<void>(resolve => { terminated = resolve })
-  let resolve!: (data: { text: string; seconds: number; instant?: boolean }) => void
+  let resolve!: (data: { text: string; seconds: number }) => void
   let reject!: (error: Error) => void
-  const result = new Promise<{ text: string; seconds: number; instant?: boolean }>((ok, fail) => { resolve = ok; reject = fail })
+  const result = new Promise<{ text: string; seconds: number }>((ok, fail) => { resolve = ok; reject = fail })
+
+  function markSpeechDetected(now: number) {
+    heardSpeech = true
+    lastActivityAt = now
+    clearTimeout(noSpeechTimer)
+    noSpeechTimer = undefined
+  }
 
   function currentSilenceBudget() {
     if (autoStopMs <= 0) return 0
     const progress = hasTarget && latestTranscript ? sentenceProgress(targetText, latestTranscript) : null
     const spokenCount = progress ? progress.spoken : (latestTranscript ? words(latestTranscript).length : 0)
-    const smart = endpointSilenceMs(hasTarget, spokenCount, !!progress?.isComplete, progress?.ratio ?? 0)
-    return hasTarget ? smart : Math.min(smart, Math.max(2200, autoStopMs))
+    return endpointSilenceMs(hasTarget, spokenCount, !!progress?.isComplete, progress?.ratio ?? 0)
   }
 
   function scheduleSilenceCheck() {
     clearTimeout(silenceTimer)
     silenceTimer = undefined
-    if (settled || cancelled || instantTriggered || stopDeadline !== undefined || autoStopMs <= 0) return
-    const hasSpoken = voicedMs >= 200 || latestTranscript.length > 0
-    if (!hasSpoken || lastActivityAt <= 0) return
+    if (settled || cancelled || stopDeadline !== undefined || autoStopMs <= 0) return
+    if (!heardSpeech || lastActivityAt <= 0) return
     const budget = currentSilenceBudget()
     if (budget <= 0) return
     const elapsed = performance.now() - lastActivityAt
-    const remaining = Math.max(60, budget - elapsed)
+    const remaining = Math.max(80, budget - elapsed)
     silenceTimer = setTimeout(() => {
       silenceTimer = undefined
-      if (settled || cancelled || instantTriggered || stopDeadline !== undefined) return
+      if (settled || cancelled || stopDeadline !== undefined) return
       const currentBudget = currentSilenceBudget()
       const sinceActivity = performance.now() - lastActivityAt
       if (sinceActivity >= currentBudget - 50) finish()
@@ -156,11 +163,12 @@ export function listen(
     meter(0)
   }
 
-  async function settle(data?: { text: string; seconds: number; instant?: boolean }, error?: Error) {
+  async function settle(data?: { text: string; seconds: number }, error?: Error) {
     if (settled) return
     settled = true
     clearTimeout(timer)
     clearTimeout(stopDeadline)
+    clearTimeout(noSpeechTimer)
     clearTimeout(silenceTimer)
     clearTimeout(finishDelayTimer)
     try {
@@ -171,32 +179,6 @@ export function listen(
     await cleanupListeners()
     if (error) reject(error)
     else if (data) resolve(data)
-  }
-
-  function finishInstant(text: string) {
-    if (settled || cancelled || instantTriggered) return
-    instantTriggered = true
-    settled = true
-    clearTimeout(timer)
-    clearTimeout(stopDeadline)
-    clearTimeout(silenceTimer)
-    clearTimeout(finishDelayTimer)
-    const duration = Math.max(0.4, voicedMs / 1000)
-    meter(0)
-    // Resolve immediately for zero-wait Duolingo-speed UI celebration & transition.
-    resolve({ text, seconds: duration, instant: true })
-    // Release Android's recognizer cleanly in the background; next turn awaits pendingRelease.
-    const releaseTask = (async () => {
-      try {
-        await SpeechRecognition.stop().catch(() => SpeechRecognition.forceStop({ timeout: 150 }).catch(() => {}))
-        await waitForRelease(1400)
-      } catch {
-        // recognizerBlocked will be reported cleanly on next listen() if needed.
-      } finally {
-        await cleanupListeners()
-      }
-    })()
-    pendingRelease = releaseTask
   }
 
   async function abort(error: Error) {
@@ -211,29 +193,31 @@ export function listen(
   }
 
   function finish() {
-    if (settled || cancelled || instantTriggered || !startRequested || stopDeadline !== undefined) return
+    if (settled || cancelled || !startRequested || stopDeadline !== undefined) return
     clearTimeout(timer)
+    clearTimeout(noSpeechTimer)
     clearTimeout(silenceTimer)
     stopDeadline = setTimeout(() => {
       const text = latestTranscript.trim()
-      if (text && !cancelled) void settle({ text, seconds: voicedMs / 1000 })
+      if (text && !cancelled) void settle({ text, seconds: Math.max(0.4, voicedMs / 1000) })
       else void abort(new Error('The speech service stopped responding. Try again.'))
     }, 3200)
     void SpeechRecognition.stop().catch(() => {
       const text = latestTranscript.trim()
-      if (text && !cancelled) void settle({ text, seconds: voicedMs / 1000 })
+      if (text && !cancelled) void settle({ text, seconds: Math.max(0.4, voicedMs / 1000) })
       else void abort(new Error('The speech service was interrupted. Try again.'))
     })
   }
 
   function finalizeFromPartial() {
-    if (settled || cancelled || instantTriggered) return
+    if (settled || cancelled) return
     clearTimeout(finishDelayTimer)
+    // Short grace so Android's final onResults/partialResults payload arrives before closing.
     finishDelayTimer = setTimeout(() => {
-      if (settled || cancelled || instantTriggered) return
+      if (settled || cancelled) return
       const text = latestTranscript.trim()
       if (text) {
-        void settle({ text, seconds: voicedMs / 1000 })
+        void settle({ text, seconds: Math.max(0.4, voicedMs / 1000) })
         return
       }
       const message = `${lastErrorCode} ${lastErrorMessage}`.trim()
@@ -243,7 +227,7 @@ export function listen(
           ? new RecognitionInterrupted('Android speech recognition was interrupted. Try again.')
           : new Error(recognizerBlocked ? message : 'The speech service could not finish. Check the language and microphone, then try again.')
       void settle(undefined, failure)
-    }, 25)
+    }, 90)
   }
 
   const add = async (registration: Promise<PluginListenerHandle>) => {
@@ -268,14 +252,22 @@ export function listen(
             terminated()
             finalizeFromPartial()
           }
-          if (event.state === 'started' && !cancelled && !instantTriggered && stopDeadline === undefined) {
+          if (event.state === 'started' && !cancelled && stopDeadline === undefined) {
             clearTimeout(timer)
             timer = setTimeout(finish, seconds * 1000)
+            // Stop cleanly if the user stays silent for 5 seconds after mic opens.
+            if (noSpeechMs > 0 && !heardSpeech) {
+              clearTimeout(noSpeechTimer)
+              noSpeechTimer = setTimeout(() => {
+                noSpeechTimer = undefined
+                if (!settled && !cancelled && !heardSpeech) finish()
+              }, noSpeechMs)
+            }
             ready()
           }
         })),
         add(SpeechRecognition.addListener('partialResults', event => {
-          if (settled || cancelled || instantTriggered || !startRequested || event.forced) return
+          if (settled || cancelled || !startRequested || event.forced) return
           const next = combineTranscript(
             event.accumulated ?? accumulated,
             event.matches,
@@ -286,40 +278,36 @@ export function listen(
           }
           if (next.text && next.text !== latestTranscript) {
             latestTranscript = next.text
-            lastActivityAt = performance.now()
+            markSpeechDetected(performance.now())
             options.onPartial?.(latestTranscript)
-            if (hasTarget) {
-              const progress = sentenceProgress(targetText, latestTranscript)
-              if (progress.isInstantDone) {
-                finishInstant(latestTranscript)
-                return
-              }
-            }
+            // Always allow a natural human tail buffer before closing so the last word is never clipped.
             scheduleSilenceCheck()
           }
         })),
         add(SpeechRecognition.addListener('error', event => {
-          if (settled || cancelled || instantTriggered) return
+          if (settled || cancelled) return
           if (sessionId !== undefined && event.sessionId !== undefined && event.sessionId !== sessionId) return
           lastErrorCode = event.code ?? ''
           lastErrorMessage = event.message ?? ''
         })),
         add(SpeechRecognition.addListener('audioLevel', ({ level }) => {
-          if (settled || cancelled || instantTriggered || sessionId === undefined) return
+          if (settled || cancelled || sessionId === undefined) return
           const now = performance.now()
           levelSamples++
-          // Adapt ambient noise floor during quiet moments so fans/hiss never keep the mic stuck open.
-          if (levelSamples <= 6 || (!lastWasVoiced && level < noiseFloor + 0.12)) {
+          // Adapt ambient noise floor during quiet moments without ignoring soft opening words.
+          if (levelSamples <= 4 || (!lastWasVoiced && level < noiseFloor + 0.1)) {
             noiseFloor = noiseFloor * 0.8 + level * 0.2
           }
           const thresholds = adaptiveVoiceThresholds(noiseFloor)
           const threshold = lastWasVoiced ? thresholds.hold : thresholds.on
           const voiced = level >= threshold
-          if (lastWasVoiced && lastLevelAt) voicedMs += Math.min(180, now - lastLevelAt)
+          if (voiced && lastLevelAt) voicedMs += Math.min(180, now - lastLevelAt)
+          else if (voiced) voicedMs += 60
           lastWasVoiced = voiced
           lastLevelAt = now
           if (voiced) {
-            lastActivityAt = now
+            if (voicedMs >= 100 || latestTranscript.length > 0) markSpeechDetected(now)
+            else lastActivityAt = now
             clearTimeout(silenceTimer)
             silenceTimer = undefined
           } else {
@@ -331,9 +319,9 @@ export function listen(
       if (settled || cancelled) return
       startRequested = true
       timer = setTimeout(() => void abort(new Error('The microphone did not start. Try again.')), 12000)
-      const silenceMs = endpointing > 0 ? Math.max(endpointing, hasTarget ? 1400 : 2400) : 0
+      const silenceMs = endpointing > 0 ? Math.max(endpointing, hasTarget ? 2200 : 3200) : 0
       const keepListeningMs = Math.max(8000, Math.round(seconds * 1000))
-      await SpeechRecognition.start({
+      const task = SpeechRecognition.start({
         language: locale,
         maxResults: 1,
         popup: false,
@@ -342,11 +330,13 @@ export function listen(
         keepListeningMs,
         useOnDeviceRecognition: offline,
       })
+      pendingRelease = task.then(() => undefined, () => undefined)
+      await task
     } catch (error) {
-      if (cancelled || instantTriggered) return
+      if (cancelled) return
       const text = latestTranscript.trim()
       if (text) {
-        await settle({ text, seconds: voicedMs / 1000 })
+        await settle({ text, seconds: Math.max(0.4, voicedMs / 1000) })
         return
       }
       const message = error instanceof Error ? error.message : String(error)
@@ -358,9 +348,5 @@ export function listen(
       await settle(undefined, failure)
     }
   })()
-  return {
-    result,
-    cancel: () => (instantTriggered ? pendingRelease : abort(new Error('Listening stopped.'))),
-    finish,
-  }
+  return { result, cancel: () => abort(new Error('Listening stopped.')), finish }
 }

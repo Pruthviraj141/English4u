@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { align, words } from '../src/lib/scoring.ts'
-import { adaptiveVoiceThresholds, combineTranscript, endpointSilenceMs, fuzzyTokenMatch, isSentenceLikelyComplete, matchedWordFlags, resolveSpeechMode, sentenceProgress } from '../src/lib/speech-endpoint.ts'
+import { NO_SPEECH_TIMEOUT_MS, adaptiveVoiceThresholds, combineTranscript, endpointSilenceMs, fuzzyTokenMatch, isSentenceLikelyComplete, matchedWordFlags, resolveSpeechMode, sentenceProgress } from '../src/lib/speech-endpoint.ts'
 import { nextStage } from '../src/features/practice/state.ts'
 
 const data = name => JSON.parse(readFileSync(new URL(`../src/data/${name}.json`, import.meta.url)))
@@ -133,32 +133,33 @@ test('Fluency Journey contains its complete authored curriculum and valid metada
 
 test('sentence-aware speech endpointing prevents premature mid-sentence cutoff', () => {
   const target = 'I really enjoy walking in the park after work every evening.'
-  // Mid-sentence pause should NOT be treated as complete and keeps a comfortable window.
+  assert.equal(NO_SPEECH_TIMEOUT_MS, 5000)
+  // Mid-sentence pause keeps comfortable human breathing room.
   assert.equal(isSentenceLikelyComplete(target, 'I really enjoy'), false)
-  assert.equal(endpointSilenceMs(true, 3, false, 0.3), 2200)
-  assert.equal(endpointSilenceMs(true, 1, false, 0.1), 2800)
-  assert.equal(endpointSilenceMs(true, 6, false, 0.55), 1750)
-  assert.equal(endpointSilenceMs(true, 9, false, 0.8), 650)
-  // Full sentence or reaching the final word with fuzzy tolerance triggers instant Duolingo finish.
+  assert.equal(endpointSilenceMs(true, 3, false, 0.3), 2600)
+  assert.equal(endpointSilenceMs(true, 1, false, 0.1), 3200)
+  assert.equal(endpointSilenceMs(true, 6, false, 0.55), 2200)
+  assert.equal(endpointSilenceMs(true, 9, false, 0.8), 1100)
+  // Completed sentence still gets a human tail buffer (750ms) so the last word is never clipped.
   assert.equal(sentenceProgress(target, 'I really enjoy walking in the park after work every evening').isInstantDone, true)
   assert.equal(sentenceProgress(target, 'I really enjoy walking in park after work every evenin').isInstantDone, true)
   assert.equal(isSentenceLikelyComplete(target, 'I really enjoy walking in park after work every evening'), true)
-  assert.equal(endpointSilenceMs(true, 11, true, 1), 380)
+  assert.equal(endpointSilenceMs(true, 11, true, 1), 750)
   // Fuzzy token matching handles minor Android recognition differences.
   assert.equal(fuzzyTokenMatch('evening', 'evenin'), true)
   assert.equal(fuzzyTokenMatch('walked', 'walk'), true)
   assert.equal(fuzzyTokenMatch('okay', 'ok'), true)
   assert.equal(fuzzyTokenMatch('going', 'gonna'), true)
-  // Short sentences require full completion for instant finish.
+  // Short sentences require full completion.
   assert.equal(isSentenceLikelyComplete('Good morning.', 'Good'), false)
   assert.equal(sentenceProgress('Good morning.', 'Good morning').isInstantDone, true)
   // Free speaking stays generous during thinking pauses.
-  assert.equal(endpointSilenceMs(false, 8, false), 2800)
-  // Adaptive noise floor lifts thresholds above ambient fan/hiss noise.
+  assert.equal(endpointSilenceMs(false, 8, false), 3200)
+  // Adaptive noise floor catches soft openings while staying above ambient noise.
   const quiet = adaptiveVoiceThresholds(0.05)
   const noisy = adaptiveVoiceThresholds(0.24)
   assert.ok(noisy.on > quiet.on && noisy.hold > quiet.hold)
-  assert.ok(quiet.on >= 0.2 && noisy.on <= 0.45)
+  assert.ok(quiet.on >= 0.18 && noisy.on <= 0.42)
   // Segmented transcripts combine cleanly without losing earlier words.
   assert.deepEqual(combineTranscript('I went home', ['and made tea']), { accumulated: 'I went home', text: 'I went home and made tea' })
   assert.deepEqual(combineTranscript('I went home', undefined), { accumulated: 'I went home', text: 'I went home' })

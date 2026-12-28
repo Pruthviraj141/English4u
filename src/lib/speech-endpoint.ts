@@ -169,9 +169,11 @@ export function isSentenceLikelyComplete(target: string, spoken: string): boolea
   return sentenceProgress(target, spoken).isComplete
 }
 
+export const NO_SPEECH_TIMEOUT_MS = 5000
+
 /**
- * Tiered silence duration (ms) before closing the microphone.
- * Instant completion bypasses this completely (0ms wait).
+ * Human-paced silence duration (ms) before closing the microphone.
+ * Leaves comfortable breathing room so neither the first nor last word is clipped.
  */
 export function endpointSilenceMs(
   hasTarget: boolean,
@@ -179,24 +181,24 @@ export function endpointSilenceMs(
   complete: boolean,
   ratio = complete ? 1 : 0,
 ): number {
-  if (!hasTarget) return 2800
-  if (complete) return 380
-  if (ratio >= 0.78) return 650
-  if (spokenWordCount < 2) return 2800
-  if (ratio >= 0.45) return 1750
-  return 2200
+  if (!hasTarget) return 3200
+  if (complete) return 750
+  if (ratio >= 0.78) return 1100
+  if (spokenWordCount < 2) return 3200
+  if (ratio >= 0.45) return 2200
+  return 2600
 }
 
 /**
  * Adaptive hysteresis thresholds computed from the room's ambient noise floor
- * (Capgo's 0..1 normalized rmsdB scale) so background hiss or fans never hold
- * the microphone open after the speaker finishes.
+ * (Capgo's 0..1 normalized rmsdB scale) so soft first words are captured while
+ * background hiss or fans never hold the microphone open indefinitely.
  */
 export function adaptiveVoiceThresholds(noiseFloor: number): { on: number; hold: number } {
   const clamped = Math.max(0.04, Math.min(0.35, noiseFloor))
   return {
-    on: Math.min(0.45, Math.max(0.20, clamped + 0.14)),
-    hold: Math.min(0.36, Math.max(0.15, clamped + 0.08)),
+    on: Math.min(0.42, Math.max(0.18, clamped + 0.12)),
+    hold: Math.min(0.34, Math.max(0.14, clamped + 0.08)),
   }
 }
 

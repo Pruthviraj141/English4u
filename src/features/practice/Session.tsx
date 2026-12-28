@@ -272,7 +272,8 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
     move('review')
     if (!config.auto && config.mode !== 'free') return
     const token = operation.current
-    await delay(shadow ? 260 : 380)
+    // Comfortable human pace: let the green check, ding, and +1 register before advancing.
+    await delay(shadow ? 720 : 620)
     if (operation.current === token && stageRef.current === 'review') advance(result)
   }
   const attemptFor = (turn: LessonItem): Attempt => ({
@@ -445,7 +446,6 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
       if (micError) throw micError
       if (along || useCloud) { await recordTurn(turn, useCloud, valid); return }
 
-      let silent = 0
       let recoveries = 0
       while (valid()) {
         if (finishRequested.current || (!shadow && secondsLeft() < .5)) {
@@ -460,9 +460,12 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
         const current = listen(target?.locale ?? settings.locale, target?.offline === true, limit, () => {
           if (!valid() || finishRequested.current) return
           if (!shadow && turnClock.current === null) turnClock.current = performance.now()
+          // Subtle haptic cue the exact moment Android's mic buffer opens so the first word isn't missed.
+          tap(settings.haptics)
           move('listening')
-        }, meter, shadow ? 1400 : 2400, shadow ? 650 : 2800, {
+        }, meter, shadow ? 2200 : 3200, shadow ? 750 : 3200, {
           targetText: shadow ? turn.text : undefined,
+          noSpeechMs: 5000,
           onPartial: text => {
             if (!valid()) return
             setLiveSpeech(text)
@@ -477,11 +480,9 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
           setLiveSpeech('')
           if (shadow) {
             if (isJourney && !words(result.text).length) throw new NoSpeech()
-            // Jump straight to green check + ding; alignment runs once at session/level end.
             await confirm({ item: turn, speech: result.text, seconds: result.seconds, evaluated: config.auto ? null : align(turn.text, result.text) })
             return
           }
-          silent = 0
           promptSpeech.current = [promptSpeech.current, result.text].filter(Boolean).join(' ')
           promptSeconds.current += result.seconds
           setWordCount(words(promptSpeech.current).length)
@@ -496,23 +497,15 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
             if (promptSpeech.current) { await confirm(attemptFor(turn)); return }
             throw failure
           }
-          silent++
-          if (silent >= 2) {
-            if (config.mode === 'interview' && promptSpeech.current) { await confirm(attemptFor(turn)); return }
-            pause()
-            setError(promptSpeech.current ? 'Take your time. Resume when you’re ready to continue.' : 'We didn’t catch a reply. Resume to try again.')
-            return
-          }
-          if (shadow) {
-            move('preparing')
-            setError('Let’s hear that once more.')
-            await delay(220)
-            if (!valid()) return
-            await playNarrator()
-            if (!valid()) return
-            setError('')
-            move('preparing')
-          }
+          // Never replay narration automatically on silence — pause calmly and let the user tap Start or Replay.
+          if (config.mode === 'interview' && promptSpeech.current) { await confirm(attemptFor(turn)); return }
+          pause()
+          setError(promptSpeech.current
+            ? 'Take your time. Tap Start when you’re ready to continue.'
+            : shadow
+              ? 'Didn’t catch anything. Tap Start to try again, or Replay to hear it.'
+              : 'Didn’t catch anything. Tap Start when you’re ready.')
+          return
         }
         if (finishRequested.current && promptSpeech.current) { await confirm(attemptFor(turn)); return }
       }
