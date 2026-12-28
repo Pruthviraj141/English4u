@@ -24,3 +24,7 @@ def journey_texts():
         for level in chapter["levels"]
         for sentence in level["sentences"]
     ]
+
+
+def daily_texts():
+    return [text for group in load("daily").values() for text in group]

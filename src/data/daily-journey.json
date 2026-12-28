@@ -1,0 +1,19 @@
+{
+  "everyday": { "levels": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] },
+  "introductions": { "levels": [13, 51, 52, 53, 54, 55, 56, 57, 60, 81] },
+  "college": { "levels": [31, 32, 33, 34, 35, 36, 37, 38, 39, 40] },
+  "friends": { "levels": [11, 12, 13, 14, 15, 16, 17, 18, 19, 20] },
+  "food": {
+    "sentences": ["journey-002-04", "journey-003-06", "journey-003-08", "journey-004-05", "journey-006-09", "journey-009-05", "journey-009-06", "journey-011-08", "journey-011-10", "journey-012-04", "journey-019-06", "journey-025-06", "journey-041-02", "journey-045-03", "journey-046-04"]
+  },
+  "travel": { "levels": [41, 42, 43, 44, 45, 46, 47, 48, 49, 50] },
+  "shopping": {
+    "levels": [42, 48],
+    "sentences": ["journey-002-09", "journey-003-06", "journey-005-04", "journey-005-06", "journey-008-01", "journey-008-07", "journey-023-07", "journey-046-01", "journey-046-03"]
+  },
+  "technology": { "levels": [18, 71, 73, 78, 80] },
+  "opinions": { "levels": [15, 16, 22, 26, 58, 59, 91, 92, 94, 98] },
+  "workplace": { "levels": [61, 62, 63, 64, 65, 66, 67, 68, 69, 70] },
+  "hr": { "levels": [81, 82, 83, 84, 85, 86, 87, 88, 90] },
+  "technical": { "levels": [71, 72, 73, 74, 75, 76, 77, 79, 80, 89] }
+}

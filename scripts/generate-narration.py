@@ -1,17 +1,18 @@
 """Generate the reviewed Kokoro reading pack on the Android CI runner."""
+import argparse
 import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
-import sys
 
 from huggingface_hub import hf_hub_download
 from kokoro import KModel, KPipeline
 import numpy as np
 import torch
 
-from narration_catalog import journey_texts, legacy_texts
+from narration_catalog import daily_texts, journey_texts, legacy_texts
 
 REPO = "hexgrad/Kokoro-82M"
 REVISION = "f3ff3571791e39611d31c381e3a41a3af07b4987"
@@ -23,14 +24,17 @@ def download(name):
     return hf_hub_download(REPO, name, revision=REVISION)
 
 
-def main(accent):
+def main(accent, artifact_dir):
     lang, voice = ACCENTS[accent]
-    texts = dict.fromkeys([*legacy_texts(), *journey_texts()])
+    texts = dict.fromkeys([*legacy_texts(), *journey_texts(), *daily_texts()])
     out = ROOT / "public/narration" / accent
     out.mkdir(parents=True, exist_ok=True)
     torch.set_num_threads(min(4, os.cpu_count() or 1))
     torch.set_num_interop_threads(1)
     pipeline = None
+    generated = 0
+    if artifact_dir:
+        artifact_dir.mkdir(parents=True, exist_ok=True)
     index_path = out / "index.json"
     manifest = json.loads(index_path.read_text(encoding="utf-8")) if index_path.exists() else {}
     for index, text in enumerate(texts, start=1):
@@ -55,12 +59,18 @@ def main(accent):
                             "-codec:a", "libmp3lame", "-b:a", "28k", "-f", "mp3", str(temp)],
                            input=audio.astype("<f4").tobytes(), check=True)
             temp.replace(path)
+            generated += 1
+            if artifact_dir:
+                shutil.copyfile(path, artifact_dir / filename)
         manifest[text] = filename
         if index % 50 == 0:
             print(f"{accent}: {index}/{len(texts)}", flush=True)
     temporary_index = index_path.with_suffix(".tmp")
     temporary_index.write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
     temporary_index.replace(index_path)
+    if artifact_dir:
+        shutil.copyfile(index_path, artifact_dir / "index.json")
+    print(f"{accent}: {generated} generated; {len(texts) - generated} reused", flush=True)
     size = sum(clip.stat().st_size for clip in out.glob("*.mp3"))
     if size > 30 * 1024 * 1024:
         print(f"WARNING: {accent} pack exceeds the 30 MiB size target ({size} bytes)", flush=True)
@@ -68,4 +78,8 @@ def main(accent):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    parser = argparse.ArgumentParser()
+    parser.add_argument("accent", choices=ACCENTS)
+    parser.add_argument("--artifact-dir", type=Path, help="Export new clips and the complete manifest")
+    args = parser.parse_args()
+    main(args.accent, args.artifact_dir)
