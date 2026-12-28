@@ -1,22 +1,27 @@
 import { SpeechRecognition } from '@capgo/capacitor-speech-recognition'
-import type { PluginListenerHandle } from '@capacitor/core'
+import { registerPlugin, type PluginListenerHandle } from '@capacitor/core'
 import { native } from './audio'
 
+const InstalledSpeech = registerPlugin<{ languages(options: { locale: string }): Promise<{ languages: string[] }> }>('InstalledSpeech')
+const normalizedLocale = (locale: string) => locale.replaceAll('_', '-').toLowerCase()
+
 export async function speechStatus(locale: string) {
-  if (!native) return { available: false, offline: false, permission: 'Android only', languages: [] as string[] }
-  const [{ available }, { speechRecognition }, { available: offline }, { languages }] = await Promise.all([
+  if (!native) return { available: false, offline: false, permission: 'Android only', languages: [] as string[], systemLanguages: [] as string[] }
+  const [{ available }, { speechRecognition }, installed, system] = await Promise.all([
     SpeechRecognition.available(),
     SpeechRecognition.checkPermissions(),
-    SpeechRecognition.isOnDeviceRecognitionAvailable({ language: locale }).catch(() => ({ available: false })),
+    InstalledSpeech.languages({ locale }).catch(() => ({ languages: [] as string[] })),
     SpeechRecognition.getSupportedLanguages().catch(() => ({ languages: [] as string[] })),
   ])
-  return { available, offline, permission: speechRecognition, languages }
+  const offline = installed.languages.some(language => normalizedLocale(language) === normalizedLocale(locale))
+  const languages = [...new Set([...installed.languages, ...system.languages])]
+  return { available, offline, permission: speechRecognition, languages, systemLanguages: system.languages }
 }
 export async function prepareSpeech(locale: string, allowNetwork: boolean) {
   const status = await speechStatus(locale)
   if (!status.available) throw new Error(native ? 'Android speech recognition is unavailable.' : 'Use the Android app for microphone practice.')
   if (!status.offline && !allowNetwork) throw new Error('Offline recognition is unavailable for this language. Enable system recognition in Settings or install an offline language pack.')
-  if (!status.offline && status.languages.length && !status.languages.some(language => language.replace('_', '-').toLowerCase() === locale.toLowerCase() || language.toLowerCase() === 'en')) {
+  if (!status.offline && status.systemLanguages.length && !status.systemLanguages.some(language => normalizedLocale(language) === normalizedLocale(locale) || normalizedLocale(language) === 'en')) {
     throw new Error('Choose a recognition language supported by your system in Settings.')
   }
   let permission = status.permission
