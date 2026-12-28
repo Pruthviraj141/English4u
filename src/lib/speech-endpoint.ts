@@ -1,5 +1,25 @@
 import { words } from './scoring.ts'
 
+const spokenAliases: Record<string, string> = {
+  ok: 'okay',
+  okay: 'ok',
+  gonna: 'going',
+  wanna: 'want',
+  gotta: 'got',
+  kinda: 'kind',
+  sorta: 'sort',
+  tv: 'television',
+  television: 'tv',
+  cos: 'because',
+  cause: 'because',
+  til: 'until',
+  till: 'until',
+  yep: 'yes',
+  yeah: 'yes',
+  nope: 'no',
+  ya: 'you',
+}
+
 /**
  * Combines accumulated Android segmented speech text with the latest partial or final match.
  */
@@ -24,8 +44,56 @@ export function combineTranscript(
 }
 
 /**
- * Greedy forward alignment returning which target words have been spoken so far.
- * Fast enough to run on every Android partialResults event.
+ * Lightweight bounded edit distance for fast partial-transcript matching.
+ */
+function withinEditDistance(a: string, b: string, maxDist: number): boolean {
+  if (Math.abs(a.length - b.length) > maxDist) return false
+  let prev = new Array<number>(b.length + 1)
+  let curr = new Array<number>(b.length + 1)
+  for (let j = 0; j <= b.length; j++) prev[j] = j
+  for (let i = 1; i <= a.length; i++) {
+    curr[0] = i
+    let rowMin = curr[0]
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1
+      let val = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost)
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) {
+        val = Math.min(val, prev[j - 1])
+      }
+      curr[j] = val
+      if (val < rowMin) rowMin = val
+    }
+    if (rowMin > maxDist) return false
+    const swap = prev
+    prev = curr
+    curr = swap
+  }
+  return prev[b.length] <= maxDist
+}
+
+/**
+ * True if a recognized token matches the expected token closely enough for live
+ * highlighting and instant end-of-sentence detection.
+ */
+export function fuzzyTokenMatch(expected: string, actual: string): boolean {
+  if (expected === actual) return true
+  if (!expected || !actual) return false
+  if (spokenAliases[actual] === expected || spokenAliases[expected] === actual) return true
+  const minLen = Math.min(expected.length, actual.length)
+  if (minLen >= 4) {
+    let shared = 0
+    while (shared < minLen && expected[shared] === actual[shared]) shared++
+    if (shared >= 4 && shared / Math.max(expected.length, actual.length) >= 0.65) return true
+  }
+  if (minLen >= 7) return withinEditDistance(expected, actual, 2)
+  if (minLen >= 4) return withinEditDistance(expected, actual, 1)
+  return false
+}
+
+/**
+ * Fast forward alignment returning which target words have been spoken so far.
+ * Uses fuzzy matching and a generous lookahead so minor Android recognition quirks
+ * never freeze the green highlight mid-sentence.
  */
 export function matchedWordFlags(target: string, spoken: string): boolean[] {
   const expected = words(target)
@@ -34,9 +102,9 @@ export function matchedWordFlags(target: string, spoken: string): boolean[] {
   if (!expected.length || !actual.length) return flags
   let cursor = 0
   for (const token of actual) {
-    const limit = Math.min(expected.length, cursor + 4)
+    const limit = Math.min(expected.length, cursor + 6)
     for (let i = cursor; i < limit; i++) {
-      if (expected[i] === token) {
+      if (fuzzyTokenMatch(expected[i], token)) {
         flags[i] = true
         cursor = i + 1
         break
@@ -46,38 +114,88 @@ export function matchedWordFlags(target: string, spoken: string): boolean[] {
   return flags
 }
 
-/**
- * Returns true when the spoken partial/final transcript appears to have reached
- * the end of the target sentence, so endpointing can finish promptly instead of
- * cutting off mid-sentence during breaths or pauses.
- */
-export function isSentenceLikelyComplete(target: string, spoken: string): boolean {
-  const expected = words(target)
-  const actual = words(spoken)
-  if (!expected.length || !actual.length) return false
-  if (actual.length >= expected.length) return true
-
-  const flags = matchedWordFlags(target, spoken)
-  const matched = flags.filter(Boolean).length
-  const ratio = matched / expected.length
-
-  if (expected.length <= 3) {
-    return matched >= expected.length
-  }
-  if (ratio >= 0.92) return true
-
-  const lastTarget = expected[expected.length - 1]
-  const tail = actual.slice(-2)
-  const reachedEnd = flags[expected.length - 1] || tail.includes(lastTarget)
-  return reachedEnd && ratio >= 0.72
+export interface SentenceProgress {
+  matched: number
+  total: number
+  spoken: number
+  ratio: number
+  reachedEnd: boolean
+  isComplete: boolean
+  isInstantDone: boolean
 }
 
 /**
- * Computes the silence duration (ms) to wait before closing the microphone.
+ * Summarizes live progress against a target sentence for Duolingo-speed completion.
  */
-export function endpointSilenceMs(hasTarget: boolean, spokenWordCount: number, complete: boolean): number {
-  if (!hasTarget) return 3400
-  if (complete) return 950
-  if (spokenWordCount < 2) return 3600
-  return 3200
+export function sentenceProgress(target: string, spoken: string): SentenceProgress {
+  const expected = words(target)
+  const actual = words(spoken)
+  const total = expected.length
+  if (!total || !actual.length) {
+    return { matched: 0, total, spoken: actual.length, ratio: 0, reachedEnd: false, isComplete: false, isInstantDone: false }
+  }
+  const flags = matchedWordFlags(target, spoken)
+  const matched = flags.filter(Boolean).length
+  const ratio = matched / total
+  const lastTarget = expected[total - 1]
+  const lastTwoTargets = expected.slice(Math.max(0, total - 2))
+  const tail = actual.slice(-3)
+  const reachedEnd =
+    flags[total - 1] ||
+    tail.some(token => fuzzyTokenMatch(lastTarget, token)) ||
+    (total >= 5 && flags[total - 2] && tail.some(token => lastTwoTargets.some(t => fuzzyTokenMatch(t, token))))
+
+  if (total <= 3) {
+    const done = matched >= total || (reachedEnd && matched >= total - 1 && actual.length >= total)
+    return { matched, total, spoken: actual.length, ratio, reachedEnd, isComplete: done, isInstantDone: matched >= total }
+  }
+  const isInstantDone =
+    (reachedEnd && ratio >= 0.85) ||
+    ratio >= 0.94 ||
+    (actual.length >= total && ratio >= 0.72)
+  const isComplete =
+    isInstantDone ||
+    (reachedEnd && ratio >= 0.68) ||
+    ratio >= 0.84 ||
+    actual.length >= total + 1
+  return { matched, total, spoken: actual.length, ratio, reachedEnd, isComplete, isInstantDone }
+}
+
+/**
+ * Returns true when the spoken partial/final transcript appears to have reached
+ * the end of the target sentence.
+ */
+export function isSentenceLikelyComplete(target: string, spoken: string): boolean {
+  return sentenceProgress(target, spoken).isComplete
+}
+
+/**
+ * Tiered silence duration (ms) before closing the microphone.
+ * Instant completion bypasses this completely (0ms wait).
+ */
+export function endpointSilenceMs(
+  hasTarget: boolean,
+  spokenWordCount: number,
+  complete: boolean,
+  ratio = complete ? 1 : 0,
+): number {
+  if (!hasTarget) return 2800
+  if (complete) return 380
+  if (ratio >= 0.78) return 650
+  if (spokenWordCount < 2) return 2800
+  if (ratio >= 0.45) return 1750
+  return 2200
+}
+
+/**
+ * Adaptive hysteresis thresholds computed from the room's ambient noise floor
+ * (Capgo's 0..1 normalized rmsdB scale) so background hiss or fans never hold
+ * the microphone open after the speaker finishes.
+ */
+export function adaptiveVoiceThresholds(noiseFloor: number): { on: number; hold: number } {
+  const clamped = Math.max(0.04, Math.min(0.35, noiseFloor))
+  return {
+    on: Math.min(0.45, Math.max(0.20, clamped + 0.14)),
+    hold: Math.min(0.36, Math.max(0.15, clamped + 0.08)),
+  }
 }

@@ -217,11 +217,17 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
   function finishSession(results: Attempt[]) {
     if (stageRef.current === 'completed') return
     stop()
+    // Defer word-level alignment until session/level completion for zero-lag turns.
+    const scored = shadow
+      ? results.map(result => result.skipped || result.evaluated || !result.speech
+        ? result
+        : { ...result, evaluated: align(result.item.text, result.speech) })
+      : results
     move('completed')
     setExit(false)
-    setAttempts(results)
-    recordProgress(results, results.length >= items.length)
-    if (results.some(result => result.speech || result.recorded)) tap(settings.haptics)
+    setAttempts(scored)
+    recordProgress(scored, scored.length >= items.length)
+    if (scored.some(result => result.speech || result.recorded)) tap(settings.haptics)
   }
   function forgetRecording(result: Attempt | null) {
     if (!result?.recording) return
@@ -264,7 +270,7 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
     move('review')
     if (!config.auto && config.mode !== 'free') return
     const token = operation.current
-    await delay(440)
+    await delay(shadow ? 260 : 380)
     if (operation.current === token && stageRef.current === 'review') advance(result)
   }
   const attemptFor = (turn: LessonItem): Attempt => ({
@@ -442,7 +448,7 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
           if (!valid() || finishRequested.current) return
           if (!shadow && turnClock.current === null) turnClock.current = performance.now()
           move('listening')
-        }, meter, shadow ? 3200 : 2800, shadow ? 950 : 3400, {
+        }, meter, shadow ? 1400 : 2400, shadow ? 650 : 2800, {
           targetText: shadow ? turn.text : undefined,
           onPartial: text => {
             if (!valid()) return
@@ -458,8 +464,8 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
           setLiveSpeech('')
           if (shadow) {
             if (isJourney && !words(result.text).length) throw new NoSpeech()
-            move('processing')
-            await confirm({ item: turn, speech: result.text, seconds: result.seconds, evaluated: align(turn.text, result.text) })
+            // Jump straight to green check + ding; alignment runs once at session/level end.
+            await confirm({ item: turn, speech: result.text, seconds: result.seconds, evaluated: config.auto ? null : align(turn.text, result.text) })
             return
           }
           silent = 0
