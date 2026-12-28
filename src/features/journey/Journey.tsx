@@ -18,13 +18,15 @@ function JourneyMeter({ value, max }: { value: number; max: number }) {
   </div>
 }
 
-export function JourneyCard({ progress, onOpen }: { progress: JourneyProgress; onOpen: () => void }) {
+export function JourneyCard({ progress, onOpen, className = '', style }: {
+  progress: JourneyProgress; onOpen: () => void; className?: string; style?: React.CSSProperties
+}) {
   const card = useRef<HTMLButtonElement>(null)
   const visible = useInView(card, { amount: .15 })
   const completed = completedCount(progress)
   const suggested = suggestedLevel(progress)
   const started = !!progress.lastLevel
-  return <m.button ref={card} className="journey-promo" type="button" onClick={onOpen} whileTap={{ scale: .98 }} transition={spring}>
+  return <m.button ref={card} className={`journey-promo${className ? ` ${className}` : ''}`} style={style} type="button" onClick={onOpen} whileTap={{ scale: .98 }} transition={spring}>
     <FlyingSky variant="journey" active={visible} />
     <span className="journey-promo-copy">
       <span className="journey-promo-label"><Map size={16} aria-hidden /> 100-level course</span>

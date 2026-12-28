@@ -15,7 +15,7 @@ export function Practice({ onMode, resume, onResume, journey, onJourney }: { jou
         <span className="practice-copy"><small>Listen and repeat</small><strong>{modeInfo.shadowing.title}</strong><span>Borrow a rhythm, then make it yours.</span></span>
         <ArrowRight className="practice-arrow" size={24} aria-hidden />
       </button>
-      <div className="stagger-in" style={{ '--i': 1 } as React.CSSProperties}><JourneyCard progress={journey} onOpen={onJourney} /></div>
+      <JourneyCard progress={journey} onOpen={onJourney} className="stagger-in" style={{ '--i': 1 } as React.CSSProperties} />
       <button className="practice-card practice-free stagger-in" style={{ '--i': 2 } as React.CSSProperties} onClick={() => onMode('free')}>
         <div className="practice-art" aria-hidden><Illustration expression="speak" float /></div>
         <span className="practice-copy"><small>Speak in your own words</small><strong>{modeInfo.free.title}</strong><span>Take a real prompt and see where it leads.</span></span>
