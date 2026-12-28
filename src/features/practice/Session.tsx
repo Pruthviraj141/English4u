@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { App as NativeApp } from '@capacitor/app'
 import { ArrowLeft, ArrowRight, AudioLines, Check, Headphones, Lightbulb, Mic, Pause, Play, RotateCcw, SkipForward, Volume2 } from 'lucide-react'
 import { m } from 'motion/react'
-import { Illustration } from '../../components/Illustration'
+import { FlyingSky, Illustration, SparkBurst } from '../../components/Illustration'
 import { Button, IconButton, Sheet, modeInfo, spring } from '../../components/ui'
 import { topics, type LessonItem } from '../../data/content'
 import { align, words } from '../../lib/scoring'
@@ -234,7 +234,7 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
     move('review')
     if (!config.auto && config.mode !== 'free') return
     const token = operation.current
-    await delay(380)
+    await delay(340)
     if (operation.current === token && stageRef.current === 'review') advance(result)
   }
   const attemptFor = (turn: LessonItem): Attempt => ({
@@ -360,7 +360,7 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
       if (!valid()) return
       if (!countedDown.current) {
         move('countdown')
-        await delay(850)
+        await delay(450)
         if (!valid()) return
         countedDown.current = true
         move('preparing')
@@ -388,7 +388,7 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
           if (!valid() || finishRequested.current) return
           if (!shadow && turnClock.current === null) turnClock.current = performance.now()
           move('listening')
-        }, meter, shadow ? 0 : 1800)
+        }, meter, shadow ? 900 : 1400, shadow ? 1150 : 2600)
         capture.current = current
         try {
           const result = await current.result
@@ -424,7 +424,7 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
           if (shadow) {
             move('preparing')
             setError('Let’s hear that once more.')
-            await delay(330)
+            await delay(220)
             if (!valid()) return
             move('playing')
             await say(turn.text, voices, config.voice, config.rate, { accent: config.accent, coach: settings.coach })
@@ -484,7 +484,8 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
       </header>
       <div className="unit-track" aria-hidden>{items.map((entry, i) => <m.span key={entry.id} className={i <= index ? 'filled' : ''}
         initial={false} animate={{ opacity: i === index ? .8 : 1 }} />)}</div>
-      <m.div key={item.id} className="sentence-card" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: .18 }}>
+      <m.div key={item.id} className="sentence-card" initial={{ opacity: 0, y: 8, scale: .99 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ duration: .2 }}>
+        <FlyingSky variant="session" active={stage === 'playing' || stage === 'listening' || stage === 'review'} />
         <p>{shadow ? along ? 'Speak just behind the narrator' : 'Listen, then say it back' : config.mode === 'interview' ? 'Interview question' : 'Your speaking prompt'}</p>
         <h1>{showText ? item.text : 'Listen for the full sentence'}</h1>
         {'hint' in item && <details><summary><Lightbulb size={16} aria-hidden /> Speaking hints</summary><p>{item.hint}</p></details>}
@@ -494,6 +495,7 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
         <div className="audio-orbit">
           <span className="orbit-ring" aria-hidden />
           <span className="orbit-level" ref={level} aria-hidden />
+          {stage === 'review' && <SparkBurst count={14} />}
           <m.button type="button" className="microphone" aria-label={stage === 'paused' ? 'Resume practice' : busy ? 'Pause practice' : stage === 'review' ? 'Next item' : shadow ? 'Start narration' : 'Start listening'}
             whileTap={{ scale: .91 }} transition={spring} onClick={() => {
               if (stage === 'paused') resume()
@@ -505,7 +507,12 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
               stage === 'playing' ? <AudioLines size={39} aria-hidden /> : stage === 'listening' ? <Mic size={38} aria-hidden /> :
                 stage === 'processing' ? <Pause size={32} aria-hidden /> : <Play size={33} fill="currentColor" aria-hidden />}
           </m.button>
-          {stage === 'review' && <Illustration className="session-companion" expression="celebrate" reveal />}
+          <Illustration
+            className={`session-companion stage-${stage}`}
+            expression={stage === 'review' ? 'cheer' : stage === 'playing' ? 'listen' : stage === 'listening' ? 'speak' : stage === 'processing' || stage === 'paused' || stage === 'error' ? 'think' : 'idle'}
+            float={stage === 'listening' || stage === 'playing' || stage === 'ready'}
+            reveal={stage === 'review'}
+          />
         </div>
         <p className="listen-state" role="status">{dot && <i aria-hidden />}{along && stage === 'playing' ? 'Speak along' : cloud && stage === 'listening' ? 'Recording for cloud transcription' : stageCopy[stage]}</p>
         <p className="supporting control-note" role={error ? 'status' : undefined}>{error || (!native ? 'Open the Android app to practise aloud.' : along ? 'Headphones recommended' : cloud && stage === 'listening' ? 'Record for at least 10 seconds, then finish.' : wordCount ? `${wordCount} recognised words` : '')}</p>

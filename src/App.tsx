@@ -61,7 +61,7 @@ export default function App() {
 
   useEffect(() => {
     let alive = true
-    const reveal = setTimeout(() => setIntro(false), 950)
+    const reveal = setTimeout(() => setIntro(false), 1500)
     void Promise.all([read<Partial<Preferences>>('settings', {}), read<Aggregate[]>('progress', []),
       read<Partial<Record<Mode, SessionConfig>>>('configurations', {}), read<Mode>('lastMode', 'shadowing'),
       read<string>('profileId', ''), clearInterruptedRecordings()]).then(async ([saved, history, configurations, mode, profileId]) => {
@@ -104,7 +104,7 @@ export default function App() {
       const dark = settings.theme === 'dark' || (settings.theme === 'system' && media.matches)
       document.documentElement.dataset.theme = dark ? 'dark' : 'light'
       document.documentElement.dataset.reduced = String(settings.reduced)
-      document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#121212' : '#FFFFFF')
+      document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#0D0D0D' : '#FFFFFF')
       if (native) void SystemBars.setStyle({ style: dark ? SystemBarsStyle.Dark : SystemBarsStyle.Light }).catch(() => {})
     }
     apply()

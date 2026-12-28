@@ -44,7 +44,15 @@ export class RecognitionInterrupted extends Error {}
 
 let recognizerBlocked = false
 
-export function listen(locale: string, offline: boolean, seconds: number, ready: () => void, meter: (level: number) => void, endpointing = 0): Capture {
+export function listen(
+  locale: string,
+  offline: boolean,
+  seconds: number,
+  ready: () => void,
+  meter: (level: number) => void,
+  endpointing = 0,
+  autoStopMs = 0,
+): Capture {
   const handles: PluginListenerHandle[] = []
   let cancelled = false
   let startRequested = false
@@ -53,6 +61,8 @@ export function listen(locale: string, offline: boolean, seconds: number, ready:
   let voicedMs = 0
   let lastLevelAt = 0
   let lastWasVoiced = false
+  let lastVoicedAt = 0
+  let silenceTimer: ReturnType<typeof setTimeout> | undefined
   let timer: ReturnType<typeof setTimeout>
   let stopDeadline: ReturnType<typeof setTimeout>
   let terminated!: () => void
@@ -81,6 +91,7 @@ export function listen(locale: string, offline: boolean, seconds: number, ready:
     settled = true
     clearTimeout(timer)
     clearTimeout(stopDeadline)
+    clearTimeout(silenceTimer)
     try {
       await waitForRelease()
     } catch (failure) {
@@ -107,6 +118,7 @@ export function listen(locale: string, offline: boolean, seconds: number, ready:
   function finish() {
     if (settled || cancelled || !startRequested || stopDeadline !== undefined) return
     clearTimeout(timer)
+    clearTimeout(silenceTimer)
     stopDeadline = setTimeout(() => {
       void abort(new Error('The speech service stopped responding. Try again.'))
     }, 4500)
@@ -139,9 +151,22 @@ export function listen(locale: string, offline: boolean, seconds: number, ready:
         add(SpeechRecognition.addListener('audioLevel', ({ level }) => {
           if (settled || cancelled || sessionId === undefined) return
           const now = performance.now()
+          const voiced = level >= .3
           if (lastWasVoiced && lastLevelAt) voicedMs += Math.min(180, now - lastLevelAt)
-          lastWasVoiced = level >= .34
+          lastWasVoiced = voiced
           lastLevelAt = now
+          if (voiced) {
+            lastVoicedAt = now
+            clearTimeout(silenceTimer)
+            silenceTimer = undefined
+          } else if (autoStopMs > 0 && voicedMs >= 260 && lastVoicedAt > 0 && stopDeadline === undefined && !silenceTimer) {
+            // Safety net for Android ROMs/engines that ignore EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS.
+            const remaining = Math.max(80, autoStopMs - (now - lastVoicedAt))
+            silenceTimer = setTimeout(() => {
+              silenceTimer = undefined
+              if (!settled && !cancelled && performance.now() - lastVoicedAt >= autoStopMs - 60) finish()
+            }, remaining)
+          }
           meter(level)
         })),
       ])

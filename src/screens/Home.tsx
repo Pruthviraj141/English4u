@@ -3,7 +3,7 @@ import { m } from 'motion/react'
 import { Button, ModeIcon, modeInfo, spring } from '../components/ui'
 import { topics, type Mode } from '../data/content'
 import { activityByDay, dayKey, streak, timeLabel, type Aggregate, type Settings } from '../services/storage'
-import { Illustration } from '../components/Illustration'
+import { FlyingSky, Illustration } from '../components/Illustration'
 
 export const modes = ['shadowing', 'free', 'interview'] as const
 export function Home({ settings, entries, resume, onResume, onStart, onChange, onMode }: {
@@ -30,7 +30,8 @@ export function Home({ settings, entries, resume, onResume, onStart, onChange, o
       </div>
     </div>
     <section className="daily">
-      <Illustration expression={currentStreak > 1 ? "celebrate" : "listen"} reveal />
+      <FlyingSky variant="home" />
+      <Illustration expression={currentStreak > 1 ? 'celebrate' : 'listen'} reveal float />
       <div className="daily-copy">
         <p><Clock3 size={15} aria-hidden /> {resume ? 'In progress' : 'Quick practice'}</p>
         <h2>{resume ? 'Pick up where you left off' : 'Say it out loud'}</h2>

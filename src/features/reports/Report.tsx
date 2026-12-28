@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { ArrowRight, Check, Headphones, RotateCcw, Volume2 } from 'lucide-react'
 import { m, useReducedMotion } from 'motion/react'
 import { Button, modeInfo } from '../../components/ui'
-import { Illustration } from '../../components/Illustration'
+import { FlyingSky, Illustration, SparkBurst } from '../../components/Illustration'
 import type { SessionConfig, Settings } from '../../services/storage'
 import { timeLabel } from '../../services/storage'
 import type { Sentence, Prompt } from '../../data/content'
@@ -21,7 +21,6 @@ export interface Attempt {
   skipped?: boolean
 }
 const CoachFeedback = lazy(() => import('./CoachFeedback'))
-const colours = ['var(--gold)', 'var(--green)', 'var(--bright-coral)', 'var(--purple)', 'var(--sky)']
 function CountUp({ value, display = String, reduced = false }: { value: number; display?: (value: number) => string; reduced?: boolean }) {
   const prefersReduced = useReducedMotion()
   const [shown, setShown] = useState(value)
@@ -91,11 +90,11 @@ export function Report({ config, attempts, planned, voices, reduced, coach, name
 
   return <div className="report">
     <section className="report-hero">
-      {hasSpeaking && !reduced && !reducedMotion && <div className="confetti" aria-hidden>{Array.from({ length: 16 }, (_, index) =>
-        <m.i key={index} style={{ background: colours[index % colours.length] }} initial={{ x: 0, y: 0, opacity: 0, rotate: 0 }}
-          animate={{ x: (index % 8 - 3.5) * (index < 8 ? 24 : 32), y: [0, -45 - (index % 3) * 14, 46], opacity: [0, 1, 0], rotate: index * 51 }}
-          transition={{ duration: 1.1, delay: .12 }} />)}</div>}
-      {hasSpeaking ? <Illustration expression="celebrate" reveal /> : <m.span className="report-mark" initial={reduced ? false : { scale: .8, opacity: .45 }} animate={{ scale: 1, opacity: 1 }}><Check size={33} aria-hidden /></m.span>}
+      {hasSpeaking && !reduced && !reducedMotion && <>
+        <FlyingSky variant="home" />
+        <SparkBurst count={20} className="report-burst" />
+      </>}
+      {hasSpeaking ? <Illustration expression="cheer" reveal float /> : <m.span className="report-mark" initial={reduced ? false : { scale: .8, opacity: .45 }} animate={{ scale: 1, opacity: 1 }}><Check size={33} aria-hidden /></m.span>}
       <p>{modeInfo[config.mode].title}</p>
       <h1>{complete ? 'Session complete' : hasSpeaking ? 'Practice saved' : 'Session ended'}</h1>
       <p>{hasSpeaking ? 'You made time to use your voice today.' : 'You can start a new practice whenever you’re ready.'}</p>
