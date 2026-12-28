@@ -33,6 +33,13 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('android/**/*.gradle*', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-${{ runner.os }}-
       - name: Install Android SDK packages
         shell: bash
         run: |
@@ -64,7 +71,19 @@ jobs:
       - run: npx --no-install cap sync android
       - name: Assemble debug APK
         working-directory: android
-        run: ./gradlew --no-daemon assembleDebug
+        run: |
+          cat > "$RUNNER_TEMP/maven-mirror.init.gradle" <<'EOF'
+          def mirrorUrl = "https://maven-central.storage-download.googleapis.com/maven2/"
+          gradle.beforeSettings { settings ->
+            settings.pluginManagement.repositories { maven { url mirrorUrl } }
+            settings.dependencyResolutionManagement.repositories { maven { url mirrorUrl } }
+          }
+          allprojects {
+            buildscript { repositories { maven { url mirrorUrl } } }
+            repositories { maven { url mirrorUrl } }
+          }
+          EOF
+          ./gradlew --no-daemon --init-script "$RUNNER_TEMP/maven-mirror.init.gradle" assembleDebug
       - name: Confirm voice packs are in the APK
         run: python scripts/check-narration.py android/app/build/outputs/apk/debug/app-debug.apk
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
