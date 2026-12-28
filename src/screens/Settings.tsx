@@ -3,13 +3,13 @@ import { Check, Headphones, Mic, Play, SlidersHorizontal, Sparkles, Trash2, User
 import { Button, Heading, Sheet } from '../components/ui'
 import { developerCredit } from '../components/Welcome'
 import { topics } from '../data/content'
-import { native, say, stopVoice, type Voice } from '../services/audio'
+import { native, say, selectedVoice, stopVoice, studioVoices, type Voice } from '../services/audio'
 import { speechStatus } from '../services/speech'
 import type { Settings as Preferences } from '../services/storage'
 
 const CoachSettings = lazy(() => import('./CoachSettings'))
 
-export const rates = [{ value: .8, label: 'Slow' }, { value: 1, label: 'Normal' }, { value: 1.2, label: 'Faster' }]
+export const rates = [.75, .8, .85, .9, .95, 1].map(value => ({ value, label: `${value.toFixed(2)}×` }))
 const englishNames: Record<string, string> = {
   'en-IN': 'Indian English', 'en-US': 'American English', 'en-GB': 'British English', 'en-AU': 'Australian English',
 }
@@ -51,7 +51,7 @@ export function Settings({ settings, onChange, onClear, voices, onBackDialog }: 
     setMessage('')
     if (preview) { setPreview(false); await stopVoice().catch(() => {}); return }
     setPreview(true)
-    try { await say('A little practice makes speaking feel easier.', voices, settings.voice, settings.rate) }
+    try { await say('A little practice makes speaking feel easier.', voices, settings.voice, settings.rate, { accent: settings.accent, coach: settings.coach }) }
     catch { if (id === previewId.current) setMessage('This voice couldn’t play. Check your Android text-to-speech settings.') }
     finally { if (id === previewId.current) setPreview(false) }
   }
@@ -69,10 +69,14 @@ export function Settings({ settings, onChange, onClear, voices, onBackDialog }: 
       })}</div></div>
     </section>
     <section className="card settings-section"><h2><Headphones size={20} aria-hidden /> Narrator</h2>
-      <label className="field">English voice<select value={voices.some(voice => voice.voiceURI === settings.voice) ? settings.voice : ''} onChange={event => onChange({ voice: event.target.value })}>
-        <option value="">Automatic English voice</option>{voices.map(voice => <option key={voice.voiceURI} value={voice.voiceURI}>{voiceName(voice)}</option>)}
+      <label className="field">English voice<select value={selectedVoice(settings.voice, voices)} onChange={event => onChange({ voice: event.target.value })}>
+        <option value="">Automatic voice</option>{studioVoices.map(voice => <option key={voice.key} value={voice.key}>{voice.label}</option>)}{voices.map(voice => <option key={voice.voiceURI} value={voice.voiceURI}>{voiceName(voice)}</option>)}
       </select></label>
-      <label className="field">Narration speed<select value={settings.rate} onChange={event => onChange({ rate: Number(event.target.value) })}>{rates.map(rate => <option key={rate.value} value={rate.value}>{rate.label}</option>)}</select></label>
+      <label className="field">Preferred accent<select value={settings.accent ?? 'auto'} onChange={event => onChange({ accent: event.target.value as Preferences['accent'], voice: '' })}>
+        <option value="auto">Automatic</option><option value="us">American English</option><option value="gb">British English</option>
+        {((settings.accent === 'in') || voices.some(voice => /^en[-_]IN$/i.test(voice.lang))) && <option value="in">Indian English · system voice</option>}
+      </select></label>
+      <label className="field">Narration speed<select value={Math.min(1, settings.rate)} onChange={event => onChange({ rate: Number(event.target.value) })}>{rates.map(rate => <option key={rate.value} value={rate.value}>{rate.label}</option>)}</select></label>
       <Button className="secondary" disabled={!native} onClick={() => void togglePreview()}><Play size={16} aria-hidden />{preview ? 'Stop preview' : 'Preview voice'}</Button>
       {!native && <p className="supporting">System voices are available in the Android app.</p>}
       <p className="supporting" role="status">{message}</p>

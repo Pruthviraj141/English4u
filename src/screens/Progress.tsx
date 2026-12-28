@@ -1,18 +1,21 @@
 import { Activity, ArrowRight, CalendarDays, ChevronRight, Flame, Target } from 'lucide-react'
 import { Button, Heading, ModeIcon, modeInfo } from '../components/ui'
-import { dayKey, streak, timeLabel, type Aggregate } from '../services/storage'
+import { sentences } from '../data/content'
+import { activityByDay, dayKey, streak, timeLabel, type Aggregate } from '../services/storage'
 import { modes } from './Home'
 import { m } from 'motion/react'
 
-export function Progress({ entries, goal, onPractice }: { entries: Aggregate[]; goal: number; onPractice: () => void }) {
+export function Progress({ entries, goal, seen, onPractice }: { entries: Aggregate[]; goal: number; seen: ReadonlySet<string>; onPractice: () => void }) {
   const total = entries.reduce((sum, entry) => sum + entry.seconds, 0)
+  const activity = activityByDay(entries)
+  const coverage = sentences.filter(item => seen.has(item.id)).length
   const week = Array.from({ length: 7 }, (_, i) => {
     const date = new Date()
     date.setDate(date.getDate() - (6 - i))
     const key = dayKey(date)
     return {
       key, label: date.toLocaleDateString(undefined, { weekday: 'short' }),
-      seconds: entries.filter(entry => entry.date === key).reduce((sum, entry) => sum + entry.seconds, 0),
+      seconds: activity[key]?.seconds ?? 0,
     }
   })
   const today = week.at(-1)?.seconds ?? 0
@@ -36,6 +39,14 @@ export function Progress({ entries, goal, onPractice }: { entries: Aggregate[]; 
     <section className="progress-summary" aria-label="Practice totals">
       <div><small>Total speaking</small><strong>{timeLabel(total)}</strong></div>
       <div><small>Completed sessions</small><strong>{entries.filter(entry => entry.finished ?? entry.completed === entry.planned).length}</strong></div>
+      <div><small>Sentences completed</small><strong>{entries.filter(entry => entry.mode === 'shadowing').reduce((sum, entry) => sum + entry.completed, 0)}</strong></div>
+      <div><small>Longest streak</small><strong>{streak(entries, true)} days</strong></div>
+    </section>
+    <section className="card section"><h2>Sentence coverage</h2>
+      <p className="supporting">{coverage} of {sentences.length} curated sentences presented</p>
+      <div className="goal-track" role="progressbar" aria-label="Sentence coverage" aria-valuemin={0} aria-valuemax={sentences.length} aria-valuenow={coverage}>
+        <m.span initial={false} animate={{ scaleX: coverage / sentences.length }} />
+      </div>
     </section>
     {!entries.length && <section className="empty card">
       <span className="mode-icon teal"><Activity aria-hidden size={25} /></span>

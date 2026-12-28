@@ -2,14 +2,14 @@ import { ArrowRight, ArrowUpRight, Clock3, Flame, Play, Target } from 'lucide-re
 import { m } from 'motion/react'
 import { Button, ModeIcon, modeInfo, spring } from '../components/ui'
 import { topics, type Mode } from '../data/content'
-import { dayKey, streak, timeLabel, type Aggregate, type Settings } from '../services/storage'
+import { activityByDay, dayKey, streak, timeLabel, type Aggregate, type Settings } from '../services/storage'
 import { Illustration } from '../components/Illustration'
 
 export const modes = ['shadowing', 'free', 'interview'] as const
 export function Home({ settings, entries, resume, onResume, onStart, onChange, onMode }: {
   settings: Settings; entries: Aggregate[]; resume: boolean; onResume: () => void; onStart: () => void; onChange: () => void; onMode: (mode: Mode, topic?: string) => void
 }) {
-  const seconds = entries.filter(entry => entry.date === dayKey()).reduce((total, entry) => total + entry.seconds, 0)
+  const seconds = activityByDay(entries)[dayKey()]?.seconds ?? 0
   const goal = settings.goal * 60
   const currentStreak = streak(entries)
   const interests = topics.filter(topic => settings.interests.includes(topic.id))
@@ -32,7 +32,7 @@ export function Home({ settings, entries, resume, onResume, onStart, onChange, o
     <section className="daily">
       <Illustration expression={currentStreak > 1 ? "celebrate" : "listen"} reveal />
       <div className="daily-copy">
-        <p><Clock3 size={15} aria-hidden /> {resume ? 'In progress' : 'Daily practice'}</p>
+        <p><Clock3 size={15} aria-hidden /> {resume ? 'In progress' : 'Quick practice'}</p>
         <h2>{resume ? 'Pick up where you left off' : 'Say it out loud'}</h2>
         <p>{resume ? 'Your session is ready when you are.' : 'Warm up with phrases you can use today.'}</p>
         <Button className="daily-button" onClick={resume ? onResume : onStart}>

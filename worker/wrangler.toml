@@ -5,3 +5,4 @@ workers_dev = true
 
 [vars]
 GROQ_MODEL = "openai/gpt-oss-20b"
+ORPHEUS_ENABLED = "false"

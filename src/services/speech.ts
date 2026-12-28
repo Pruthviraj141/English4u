@@ -40,6 +40,8 @@ export class NoSpeech extends Error {
   constructor() { super('No speech was recognised.') }
 }
 
+export class RecognitionInterrupted extends Error {}
+
 let recognizerBlocked = false
 
 export function listen(locale: string, offline: boolean, seconds: number, ready: () => void, meter: (level: number) => void, endpointing = 0): Capture {
@@ -158,7 +160,10 @@ export function listen(locale: string, offline: boolean, seconds: number, ready:
       if (cancelled) return
       const message = error instanceof Error ? error.message : String(error)
       const failure = /no match|speech timeout|no speech|ERROR_NO_MATCH|ERROR_SPEECH_TIMEOUT/i.test(message)
-        ? new NoSpeech() : new Error(recognizerBlocked ? message : 'The speech service could not finish. Check the language and microphone, then try again.')
+        ? new NoSpeech()
+        : !recognizerBlocked && /busy|server disconnected|service disconnected/i.test(message)
+          ? new RecognitionInterrupted('Android speech recognition was interrupted. Try again.')
+          : new Error(recognizerBlocked ? message : 'The speech service could not finish. Check the language and microphone, then try again.')
       await settle(undefined, failure)
     }
   })()

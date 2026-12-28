@@ -34,6 +34,8 @@ export default function CoachSettings({ coach, onSave }: { coach: Settings['coac
       <input type="checkbox" role="switch" checked={draft.feedback} onChange={event => patch({ feedback: event.target.checked })} /></label>
     <label className="toggle-row"><span><strong>Cloud transcription</strong><small>Use one temporary recording per answer instead of Android recognition. Audio goes to Groq after capture.</small></span>
       <input type="checkbox" role="switch" checked={draft.transcription} onChange={event => patch({ transcription: event.target.checked })} /></label>
+    <label className="toggle-row"><span><strong>Cloud narration</strong><small>Use Groq’s American English voice when there is no bundled or cached clip.</small></span>
+      <input type="checkbox" role="switch" checked={!!draft.narration} onChange={event => patch({ narration: event.target.checked })} /></label>
     {message && <p className="supporting" role="status">{message}</p>}
     <Button type="submit" className="primary">Save AI settings</Button>
   </form>

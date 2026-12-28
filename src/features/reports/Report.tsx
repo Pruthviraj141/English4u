@@ -11,6 +11,7 @@ import { native, say, stopVoice, type Voice } from '../../services/audio'
 
 export interface Attempt {
   item: Sentence | Prompt
+  day?: string
   speech: string
   seconds: number
   evaluated: ReturnType<typeof align>
@@ -81,7 +82,7 @@ export function Report({ config, attempts, planned, voices, reduced, coach, name
         await media.current.play()
         return
       }
-      await say(attempt.item.text, voices, config.voice, config.rate)
+      await say(attempt.item.text, voices, config.voice, config.rate, { accent: config.accent, coach })
     } catch {
       if (id === playbackId.current) setMessage('Audio couldn’t play. Try again.')
     }

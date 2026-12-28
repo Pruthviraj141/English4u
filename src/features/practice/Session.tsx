@@ -6,8 +6,8 @@ import { Illustration } from '../../components/Illustration'
 import { Button, IconButton, Sheet, modeInfo, spring } from '../../components/ui'
 import { topics, type LessonItem } from '../../data/content'
 import { align, words } from '../../lib/scoring'
-import { beginRecording, cancelRecording, endRecording, native, prepareRecording, recordingLevel, say, stopVoice, type Voice } from '../../services/audio'
-import { listen, NoSpeech, prepareSpeech, type Capture } from '../../services/speech'
+import { beginRecording, cancelPreload, cancelRecording, endRecording, native, preloadNarration, prepareRecording, recordingLevel, say, stopVoice, type Voice } from '../../services/audio'
+import { listen, NoSpeech, RecognitionInterrupted, prepareSpeech, type Capture } from '../../services/speech'
 import { dayKey, tap, timeLabel, type Aggregate, type SessionConfig, type Settings } from '../../services/storage'
 import { Report, type Attempt } from '../reports/Report'
 import { nextStage, type Stage } from './state'
@@ -19,10 +19,10 @@ const stageCopy: Record<Stage, string> = {
 }
 const activeStages: Stage[] = ['countdown', 'playing', 'preparing', 'listening', 'processing']
 
-export function Session({ id, config, items, settings, voices, parked, onPark, onClose, onAgain, onNew, onComplete, setBack }: {
+export function Session({ id, config, items, settings, voices, parked, onPark, onClose, onAgain, onNew, onComplete, onPresented, setBack }: {
   id: string; config: SessionConfig; items: LessonItem[]; settings: Settings; voices: Voice[]; parked: boolean
   onPark: () => void; onClose: () => void; onAgain: () => void; onNew: () => void
-  onComplete: (entry: Aggregate) => void; setBack: (handler: (() => void) | null) => void
+  onComplete: (entry: Aggregate) => void; onPresented: (item: LessonItem) => void; setBack: (handler: (() => void) | null) => void
 }) {
   const [stage, setStage] = useState<Stage>('ready')
   const [index, setIndex] = useState(0)
@@ -119,6 +119,7 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
       document.removeEventListener('visibilitychange', onHidden)
       void listener?.then(handle => handle.remove()).catch(() => {})
       stop()
+      cancelPreload()
       activeUrls.forEach(URL.revokeObjectURL)
       activeUrls.clear()
     }
@@ -145,6 +146,20 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
     return () => setBack(null)
   }, [setBack, parked, exit, pause, onClose])
 
+  useEffect(() => {
+    if (parked || stage === 'completed') return
+    onPresented(item)
+  }, [item, parked, stage, onPresented])
+
+  useEffect(() => {
+    const upcoming = items[index + 1]
+    if (parked || stage === 'paused' || stage === 'completed') { cancelPreload(); return }
+    if (!upcoming || !shadow) return
+    const controller = new AbortController()
+    void preloadNarration(upcoming.text, config.voice, config.accent, controller.signal)
+    return () => controller.abort()
+  }, [index, items, parked, shadow, config.voice, config.accent, stage === 'paused' || stage === 'completed'])
+
   function delay(milliseconds: number) {
     return new Promise<void>(resolve => {
       const done = () => {
@@ -167,21 +182,30 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
     setWordCount(0)
     setError('')
   }
+  function recordProgress(results: Attempt[], finished: boolean) {
+    const practiced = results.filter(result => !result.skipped && (result.speech || result.recorded))
+    if (!practiced.length) return
+    const scores = practiced.flatMap(result => result.evaluated ? [result.evaluated.score] : [])
+    const days: NonNullable<Aggregate['days']> = {}
+    for (const result of practiced) {
+      const date = result.day ?? dayKey()
+      const value = days[date] ?? { completed: 0, seconds: 0 }
+      days[date] = { completed: value.completed + 1, seconds: value.seconds + result.seconds }
+    }
+    onComplete({
+      id, mode: config.mode, date: dayKey(), planned: items.length, completed: practiced.length, finished, days,
+      seconds: practiced.reduce((sum, result) => sum + result.seconds, 0),
+      ...(scores.length ? { score: Math.round(scores.reduce((sum, value) => sum + value, 0) / scores.length) } : {}),
+    })
+  }
   function finishSession(results: Attempt[]) {
     if (stageRef.current === 'completed') return
     stop()
     move('completed')
     setExit(false)
     setAttempts(results)
-    const practiced = results.filter(result => !result.skipped && (result.speech || result.recorded))
-    if (!practiced.length) return
-    const scores = practiced.flatMap(result => result.evaluated ? [result.evaluated.score] : [])
-    onComplete({
-      id, mode: config.mode, date: dayKey(), planned: items.length, completed: practiced.length, finished: practiced.length === items.length,
-      seconds: practiced.reduce((sum, result) => sum + result.seconds, 0),
-      ...(scores.length ? { score: Math.round(scores.reduce((sum, value) => sum + value, 0) / scores.length) } : {}),
-    })
-    tap(settings.haptics)
+    recordProgress(results, results.length >= items.length)
+    if (results.some(result => result.speech || result.recorded)) tap(settings.haptics)
   }
   function forgetRecording(result: Attempt | null) {
     if (!result?.recording) return
@@ -194,6 +218,7 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
     const updated = [...attemptsRef.current, result]
     attemptsRef.current = updated
     if (indexRef.current + 1 >= items.length) { finishSession(updated); return }
+    recordProgress(updated, false)
     stop()
     indexRef.current++
     setIndex(indexRef.current)
@@ -203,6 +228,7 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
   }
   async function confirm(result: Attempt) {
     settleClock()
+    result.day ??= dayKey()
     pendingRef.current = result
     setPending(result)
     move('review')
@@ -261,7 +287,7 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
     try {
       if (along) {
         move('playing')
-        await say(turn.text, voices, config.voice, config.rate)
+        await say(turn.text, voices, config.voice, config.rate, { accent: config.accent, coach: settings.coach })
       } else {
         if (!shadow && turnClock.current === null) turnClock.current = performance.now()
         move('listening')
@@ -324,7 +350,7 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
       if (!valid()) return
       if (!native) throw new Error('Open the Android app to use narration and the microphone.')
       if (replayOnly) {
-        await say(turn.text, voices, config.voice, config.rate)
+        await say(turn.text, voices, config.voice, config.rate, { accent: config.accent, coach: settings.coach })
         if (valid()) move(previous === 'review' ? 'review' : 'ready')
         return
       }
@@ -341,7 +367,7 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
       }
       if (!along && (shadow || (config.narrate && !narratorDone.current))) {
         move('playing')
-        await say(turn.text, voices, config.voice, config.rate)
+        await say(turn.text, voices, config.voice, config.rate, { accent: config.accent, coach: settings.coach })
         if (!valid()) return
         narratorDone.current = true
         move('preparing')
@@ -349,6 +375,7 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
       if (along || useCloud) { await recordTurn(turn, useCloud, valid); return }
 
       let silent = 0
+      let recoveries = 0
       while (valid()) {
         if (finishRequested.current || (!shadow && secondsLeft() < .5)) {
           if (promptSpeech.current) { await confirm(attemptFor(turn)); return }
@@ -379,7 +406,10 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
         } catch (failure) {
           if (!valid()) return
           capture.current = null
-          if (!(failure instanceof NoSpeech)) throw failure
+          if (!(failure instanceof NoSpeech)) {
+            if (failure instanceof RecognitionInterrupted && recoveries++ === 0 && !finishRequested.current) continue
+            throw failure
+          }
           if (finishRequested.current || (!shadow && secondsLeft() < .5)) {
             if (promptSpeech.current) { await confirm(attemptFor(turn)); return }
             throw failure
@@ -397,7 +427,7 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
             await delay(330)
             if (!valid()) return
             move('playing')
-            await say(turn.text, voices, config.voice, config.rate)
+            await say(turn.text, voices, config.voice, config.rate, { accent: config.accent, coach: settings.coach })
             if (!valid()) return
             setError('')
             move('preparing')

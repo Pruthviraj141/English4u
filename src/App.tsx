@@ -5,7 +5,7 @@ import { Activity, House, Mic, Settings2 } from 'lucide-react'
 import { LazyMotion, MotionConfig, domLayout } from 'motion/react'
 import { Button, ScreenMotion, Sheet } from './components/ui'
 import { Welcome } from './components/Welcome'
-import { selectItems, sentenceLength, type LessonItem, type Mode } from './data/content'
+import { availableItems, selectItems, sentenceLength, sentences, prompts, type LessonItem, type Mode } from './data/content'
 import { Configure } from './features/practice/Configure'
 import { Session } from './features/practice/Session'
 import { Home } from './screens/Home'
@@ -13,6 +13,7 @@ import { Practice } from './screens/Practice'
 import { Progress } from './screens/Progress'
 import { Settings } from './screens/Settings'
 import { clearInterruptedRecordings, getVoices, native, type Voice } from './services/audio'
+import { sentenceFingerprint, similarFingerprint } from './lib/coach-contract'
 import { words } from './lib/scoring'
 import { defaults, read, save, tap, type Aggregate, type SessionConfig, type Settings as Preferences } from './services/storage'
 
@@ -45,7 +46,10 @@ export default function App() {
   const [generating, setGenerating] = useState(false)
   const [lessonError, setLessonError] = useState('')
   const lastMode = useRef<Mode>('shadowing')
-  const lastFirst = useRef(new Map<string, string>())
+  const [seen, setSeen] = useState<ReadonlySet<string>>(new Set())
+  const seenRef = useRef(new Set<string>())
+  const generatedHistory = useRef<ReturnType<typeof sentenceFingerprint>[]>([])
+  const historyKey = useRef('')
   const generation = useRef<AbortController | null>(null)
   const lastConfigs = useRef<Partial<Record<Mode, SessionConfig>>>({})
   const entriesRef = useRef<Aggregate[]>([])
@@ -60,8 +64,16 @@ export default function App() {
     const reveal = setTimeout(() => setIntro(false), 950)
     void Promise.all([read<Partial<Preferences>>('settings', {}), read<Aggregate[]>('progress', []),
       read<Partial<Record<Mode, SessionConfig>>>('configurations', {}), read<Mode>('lastMode', 'shadowing'),
-      read<string>('profileId', ''), clearInterruptedRecordings()]).then(([saved, history, configurations, mode, profileId]) => {
+      read<string>('profileId', ''), clearInterruptedRecordings()]).then(async ([saved, history, configurations, mode, profileId]) => {
       if (!alive) return
+      const learner = profileId || crypto.randomUUID()
+      const key = `presented:${learner}`
+      const presented = profileId ? await read<{ ids: string[]; generated: ReturnType<typeof sentenceFingerprint>[] }>(key, { ids: [], generated: [] }) : { ids: [], generated: [] }
+      if (!alive) return
+      historyKey.current = key
+      seenRef.current = new Set(presented.ids)
+      setSeen(seenRef.current)
+      generatedHistory.current = presented.generated
       const migrated = saved.practiceVersion !== defaults.practiceVersion
       const updated = { ...defaults, ...saved, coach: { ...defaults.coach, ...saved.coach } }
       if (migrated) {
@@ -74,7 +86,7 @@ export default function App() {
         void save('settings', updated).catch(() => {})
         void save('configurations', configurations).catch(() => {})
       }
-      if (!profileId) void save('profileId', crypto.randomUUID()).catch(() => {})
+      if (!profileId) void save('profileId', learner).catch(() => {})
       setSettings(updated)
       setNeedsName(!updated.name.trim())
       entriesRef.current = history
@@ -92,7 +104,7 @@ export default function App() {
       const dark = settings.theme === 'dark' || (settings.theme === 'system' && media.matches)
       document.documentElement.dataset.theme = dark ? 'dark' : 'light'
       document.documentElement.dataset.reduced = String(settings.reduced)
-      document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#141D17' : '#FFFFFF')
+      document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#121212' : '#FFFFFF')
       if (native) void SystemBars.setStyle({ style: dark ? SystemBarsStyle.Dark : SystemBarsStyle.Light }).catch(() => {})
     }
     apply()
@@ -133,14 +145,14 @@ export default function App() {
   }
   function changeSettings(patch: Partial<Preferences>) {
     const updated = { ...settings, ...patch }
-    const practiceKeys = ['minutes', 'voice', 'rate', 'subtitles', 'auto'] as const
+    const practiceKeys = ['minutes', 'voice', 'rate', 'subtitles', 'auto', 'accent'] as const
     if (practiceKeys.some(key => key in patch)) {
       for (const mode of Object.keys(lastConfigs.current) as Mode[]) {
         const previous = lastConfigs.current[mode]
         if (!previous) continue
         lastConfigs.current[mode] = {
           ...previous, minutes: patch.minutes ?? previous.minutes, voice: patch.voice ?? previous.voice,
-          rate: patch.rate ?? previous.rate, subtitles: patch.subtitles ?? previous.subtitles, auto: patch.auto ?? previous.auto,
+          rate: patch.rate ?? previous.rate, accent: patch.accent ?? previous.accent, subtitles: patch.subtitles ?? previous.subtitles, auto: patch.auto ?? previous.auto,
         }
       }
       void save('configurations', lastConfigs.current).catch(() => setMessage('Practice choices couldn’t be saved on this device.'))
@@ -156,10 +168,11 @@ export default function App() {
       difficulty: last?.difficulty ?? 'beginner', length: last?.length ?? 'any',
       count: last?.count ?? (mode === 'interview' ? 2 : 8),
       minutes: last?.minutes ?? settings.minutes, approach: last?.approach ?? 'guided',
-      voice: last?.voice ?? settings.voice, rate: last?.rate ?? settings.rate,
+      voice: last?.voice ?? settings.voice, accent: last?.accent ?? settings.accent, rate: last?.rate ?? settings.rate,
       subtitles: last?.subtitles ?? settings.subtitles, auto: last?.auto ?? settings.auto,
       durationMode: last?.durationMode ?? 'time', narrate: last?.narrate ?? mode === 'interview',
       replay: last?.replay ?? true, area: topic ? '' : last?.area, patterns: last?.patterns,
+      minWords: last?.minWords, maxWords: last?.maxWords,
     }
   }
   function open(mode: Mode, topic?: string) {
@@ -177,8 +190,8 @@ export default function App() {
   function begin(next: SessionConfig, id: string, selected: LessonItem[]) {
     // Remember the options without saving the prompt supplied to the AI coach.
     const savedConfig = next.topic === 'custom'
-      ? { ...next, topic: lastConfigs.current[next.mode]?.topic ?? 'any', customTopic: undefined }
-      : { ...next, customTopic: undefined }
+      ? { ...next, topic: lastConfigs.current[next.mode]?.topic ?? 'any', customTopic: undefined, revision: undefined }
+      : { ...next, customTopic: undefined, revision: undefined }
     lastMode.current = next.mode
     lastConfigs.current = { ...lastConfigs.current, [next.mode]: savedConfig }
     void Promise.all([save('lastMode', next.mode), save('configurations', lastConfigs.current)])
@@ -193,14 +206,14 @@ export default function App() {
     const id = crypto.randomUUID()
     const count = next.mode === 'free' ? 1 : next.mode === 'shadowing' && next.durationMode === 'time' ? next.minutes * 2 : next.count
     if (next.topic !== 'custom') {
-      const selectionKey = JSON.stringify([next.mode, next.topic, next.difficulty, next.length, next.area, next.patterns])
-      const selected = selectItems(next, Math.min(40, count), id, lastFirst.current.get(selectionKey))
+      const selected = selectItems(next, Math.min(40, count), id, seenRef.current)
       if (!selected.length) {
         setConfig(next)
-        setLessonError('This selection has no exercises. Try another topic or sentence length at the same level.')
+        setLessonError(availableItems(next).length
+          ? 'You’ve seen every exercise in this selection. Choose another topic, a custom lesson, or an explicit revision round.'
+          : 'This selection has no exercises. Try another topic or sentence length at the same level.')
         return
       }
-      lastFirst.current.set(selectionKey, selected[0].id)
       begin(next, id, selected)
       return
     }
@@ -218,11 +231,16 @@ export default function App() {
       const generated = await generateLesson(settings.coach, {
         mode: next.mode, topic: next.customTopic?.trim() ?? '', difficulty: next.difficulty,
         count: Math.min(8, count), length: next.mode === 'shadowing' ? next.length : 'any',
+        minWords: next.mode === 'shadowing' ? next.minWords : undefined, maxWords: next.mode === 'shadowing' ? next.maxWords : undefined,
       }, controller.signal)
       if (generation.current !== controller) return
       const difficulty = next.difficulty
-      const selected: LessonItem[] = generated.map<LessonItem>((item, index) => {
-        const exercise = { id: `${id}-${index + 1}`, topic: 'custom', text: item.text, difficulty }
+      const comparison = [...generatedHistory.current, ...(next.mode === 'shadowing' ? sentences : prompts).map(item => sentenceFingerprint(item.text))]
+      const fresh = generated.filter(item => !comparison.some(previous => similarFingerprint(previous, sentenceFingerprint(item.text))))
+      if (!fresh.length) throw new Error('That generated lesson was too similar to previous or curated material. Try a more specific topic.')
+      if (fresh.length < generated.length) setMessage('Similar exercises were left out of this custom lesson.')
+      const selected: LessonItem[] = fresh.map<LessonItem>((item) => {
+        const exercise = { id: `ai-${sentenceFingerprint(item.text).id}`, topic: 'custom', text: item.text, difficulty }
         if (next.mode !== 'shadowing') return { ...exercise, mode: next.mode, hint: item.hint, outline: item.outline }
         const wordCount = words(item.text).length
         return { ...exercise, wordCount, length: sentenceLength(wordCount), tags: ['custom'], source: 'ai' }
@@ -237,10 +255,18 @@ export default function App() {
       if (generation.current === controller) { generation.current = null; setGenerating(false) }
     }
   }
+  const presented = useCallback((item: LessonItem) => {
+    if (seenRef.current.has(item.id) || !historyKey.current) return
+    const updated = new Set(seenRef.current).add(item.id)
+    seenRef.current = updated
+    setSeen(updated)
+    if (item.id.startsWith('ai-')) generatedHistory.current.push(sentenceFingerprint(item.text))
+    void save(historyKey.current, { ids: [...updated], generated: generatedHistory.current })
+      .catch(() => setMessage('Lesson coverage couldn’t be saved on this device.'))
+  }, [])
   const closeSession = useCallback(() => { setActive(null); setParked(false) }, [])
   const complete = useCallback((entry: Aggregate) => {
-    if (entriesRef.current.some(previous => previous.id === entry.id)) return
-    const updated = [entry, ...entriesRef.current]
+    const updated = [entry, ...entriesRef.current.filter(previous => previous.id !== entry.id)]
     entriesRef.current = updated
     setEntries(updated)
     void save('progress', updated).catch(() => setMessage('This session couldn’t be saved on this device.'))
@@ -268,14 +294,14 @@ export default function App() {
         <a className="skip-link" href="#main">Skip to content</a>
         <main id="main" tabIndex={-1} className={sessionOpen ? 'session-main' : ''}>
           {active && <Session key={active.id} {...active} settings={settings} voices={voices} parked={parked}
-            onPark={park} onClose={closeSession} setBack={setSessionBack} onComplete={complete}
+            onPark={park} onClose={closeSession} setBack={setSessionBack} onComplete={complete} onPresented={presented}
             onAgain={() => begin(active.config, crypto.randomUUID(), active.items)}
             onNew={() => void start(active.config)} />}
           {!sessionOpen && <ScreenMotion name={page} direction={direction}>
             {page === 'home' && <Home settings={settings} entries={entries} resume={hasResume} onResume={resume} onStart={() => void start(configuration(lastMode.current))}
               onChange={() => open(lastMode.current)} onMode={open} />}
             {page === 'practice' && <Practice onMode={open} resume={hasResume} onResume={resume} />}
-            {page === 'progress' && <Progress entries={entries} goal={settings.goal} onPractice={() => changePage('practice')} />}
+            {page === 'progress' && <Progress entries={entries} goal={settings.goal} seen={seen} onPractice={() => changePage('practice')} />}
             {page === 'settings' && <Settings settings={settings} onChange={changeSettings} voices={voices} onClear={clear} onBackDialog={setSettingsBack} />}
           </ScreenMotion>}
         </main>
@@ -287,7 +313,7 @@ export default function App() {
           if (generation.current) return
           setLessonError('')
           setConfig(current => current ? { ...current, ...patch } : null)
-        }} voices={voices} aiReady={!!(settings.coach.endpoint && settings.coach.token)} busy={generating}
+        }} voices={voices} seen={seen} aiReady={!!(settings.coach.endpoint && settings.coach.token)} busy={generating}
           error={lessonError} onClose={closePicker} onStart={() => void start(config)} />}
         {replace && <Sheet title="Start a new practice?" onClose={() => setReplace(null)}>
           <p className="sheet-note">Starting a new practice discards the unfinished session currently in memory.</p>

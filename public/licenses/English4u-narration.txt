@@ -1,0 +1,8 @@
+English4u bundled narration
+
+The American voice af_heart and British voice bf_emma were synthesized for
+English4u with hexgrad/Kokoro-82M v1.0 (Apache License 2.0).
+https://huggingface.co/hexgrad/Kokoro-82M/tree/f3ff3571791e39611d31c381e3a41a3af07b4987
+
+No model weights are shipped. Imported Tatoeba source text is CC0 1.0.
+Sentence contributors and source URLs are in the embedded lesson metadata.

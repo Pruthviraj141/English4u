@@ -1,4 +1,5 @@
 import topicData from './topics.json'
+import conversationData from './conversation.json'
 import sentenceData from './sentences.json'
 import promptData from './prompts.json'
 import connectedData from './connected.json'
@@ -43,6 +44,9 @@ export interface Filters {
   length: Length | 'any'
   area?: string
   patterns?: boolean
+  minWords?: number
+  maxWords?: number
+  revision?: boolean
 }
 export function sentenceLength(count: number): Length {
   return count <= 8 ? 'short' : count <= 15 ? 'medium' : 'long'
@@ -55,20 +59,21 @@ const connected: Sentence[] = connectedData.flatMap(lesson => lesson.lines.map((
     sequence: lesson.id,
   }
 }))
-export const sentences = [...sentenceData as Sentence[], ...connected]
+export const sentences = [...sentenceData as Sentence[], ...connected, ...conversationData as Sentence[]]
 export const prompts = promptData as Prompt[]
-export function availableItems({ mode, topic, difficulty, length, area }: Filters) {
+export function availableItems({ mode, topic, difficulty, length, area, minWords, maxWords }: Filters) {
   const pool = mode === 'shadowing' ? sentences : prompts.filter(item => item.mode === mode)
   const areaIds = mode === 'interview' ? interviewAreas.find(option => option.id === area)?.ids : undefined
   return pool.filter(item => (topic === 'any' || item.topic === topic)
     && (difficulty === 'any' || item.difficulty === difficulty)
     && (length === 'any' || !('length' in item) || item.length === length)
+    && (!('wordCount' in item) || (item.wordCount >= (minWords ?? 4) && item.wordCount <= (maxWords ?? 28)))
     && (!areaIds || areaIds.includes(item.id)))
 }
 export type LessonItem = Sentence | Prompt
 
-export function selectItems(filters: Filters, count: number, seed: string, previousFirst?: string): LessonItem[] {
-  const pool = availableItems(filters)
+export function selectItems(filters: Filters, count: number, seed: string, seen: ReadonlySet<string> = new Set()): LessonItem[] {
+  const pool = availableItems(filters).filter(item => filters.revision || !seen.has(item.id))
   if (!pool.length) return []
   // The seed changes per session. Items from one dialogue travel together in author order.
   let hash = 0
@@ -88,9 +93,8 @@ export function selectItems(filters: Filters, count: number, seed: string, previ
   }
   const connectedGroups = shuffled.filter(group => group.length > 1)
   if ((filters.patterns || hash % 3 === 0) && connectedGroups.length) {
-    const first = connectedGroups.find(group => group[0].id !== previousFirst) ?? connectedGroups[0]
+    const first = connectedGroups[0]
     return [...first, ...shuffled.filter(group => group !== first).flat()].slice(0, count)
   }
-  if (shuffled.length > 1 && shuffled[0][0].id === previousFirst) shuffled.push(shuffled.shift()!)
   return shuffled.flat().slice(0, count)
 }

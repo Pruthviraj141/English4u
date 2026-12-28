@@ -2,6 +2,7 @@ import { Capacitor } from '@capacitor/core'
 import { TextToSpeech } from '@capacitor-community/text-to-speech'
 import { CapacitorAudioRecorder } from '@capgo/capacitor-audio-recorder'
 import { Filesystem } from '@capacitor/filesystem'
+import type { Settings } from './storage'
 
 export const native = Capacitor.getPlatform() === 'android'
 export async function getVoices() {
@@ -11,9 +12,9 @@ export async function getVoices() {
 }
 export type Voice = Awaited<ReturnType<typeof getVoices>>[number]
 let cancelVoice: (() => void) | undefined
-export function say(text: string, voices: Voice[], key: string, rate: number) {
+function speakNative(text: string, voices: Voice[], key: string, rate: number, accent: string) {
   if (!native) return Promise.reject(new Error('Narration is available in the Android app.'))
-  const voice = voices.find(item => item.voiceURI === key) ?? voices.find(item => item.localService)
+  const voice = voices.find(item => item.voiceURI === key) ?? voices.find(item => item.localService && item.lang.replace('_', '-').toLowerCase() === `en-${accent}`) ?? voices.find(item => item.localService)
   return new Promise<void>((resolve, reject) => {
     const finish = (error?: unknown) => {
       clearTimeout(deadline)
@@ -32,7 +33,131 @@ export function say(text: string, voices: Voice[], key: string, rate: number) {
       .then(() => finish(), error => finish(error))
   })
 }
+type Accent = NonNullable<Settings['accent']>
+type Narration = { accent?: Accent; coach?: Settings['coach'] }
+export const studioVoices = [
+  { key: 'kokoro:us', label: 'Kokoro · American English' },
+  { key: 'kokoro:gb', label: 'Kokoro · British English' },
+] as const
+export function selectedVoice(key: string, voices: Voice[]) {
+  return studioVoices.some(voice => voice.key === key) || voices.some(voice => voice.voiceURI === key) ? key : ''
+}
+function getAccent(key: string, accent?: Accent) {
+  if (key === 'kokoro:us') return 'us'
+  if (key === 'kokoro:gb') return 'gb'
+  return accent && accent !== 'auto' ? accent : 'us'
+}
+const indexes = new Map<string, Promise<Record<string, string>>>()
+let active: AbortController | undefined
+const warming = new Map<string, HTMLAudioElement>()
+
+async function bundled(text: string, accent: 'us' | 'gb') {
+  const base = new URL(`narration/${accent}/`, document.baseURI)
+  let index = indexes.get(accent)
+  if (!index) {
+    index = fetch(new URL('index.json', base)).then(async response => response.ok ? await response.json() as Record<string, string> : {}).catch(() => ({}))
+    indexes.set(accent, index)
+  }
+  const filename = (await index)[text]
+  return typeof filename === 'string' && /^[a-f0-9]{24}\.mp3$/.test(filename) ? new URL(filename, base).href : ''
+}
+export function cancelPreload() {
+  for (const audio of warming.values()) {
+    audio.removeAttribute('src')
+    audio.load()
+  }
+  warming.clear()
+}
+export async function preloadNarration(text: string, key: string, accent: Accent | undefined, signal: AbortSignal) {
+  if (key && !key.startsWith('kokoro:')) return
+  const chosen = getAccent(key, accent)
+  if (chosen === 'in') return
+  const url = await bundled(text, chosen)
+  if (!url || signal.aborted || warming.has(url)) return
+  if (warming.size >= 2) {
+    const oldest = warming.entries().next().value
+    if (oldest) {
+      oldest[1].removeAttribute('src')
+      oldest[1].load()
+      warming.delete(oldest[0])
+    }
+  }
+  const player = new Audio()
+  player.preload = 'auto'
+  player.src = url
+  warming.set(url, player)
+}
+
+function playClip(source: string, rate: number, signal: AbortSignal) {
+  if (signal.aborted) return Promise.reject(new Error('Narration stopped.'))
+  const audio = warming.get(source) ?? new Audio(source)
+  warming.delete(source)
+  audio.playbackRate = rate
+  return new Promise<void>((resolve, reject) => {
+    const ended = () => finish()
+    const failed = () => finish(new Error('Narration could not play.'))
+    const stopped = () => finish(new Error('Narration stopped.'))
+    const timeout = setTimeout(failed, 45000)
+    function finish(error?: Error) {
+      clearTimeout(timeout)
+      audio.removeEventListener('ended', ended)
+      audio.removeEventListener('error', failed)
+      signal.removeEventListener('abort', stopped)
+      audio.pause()
+      audio.removeAttribute('src')
+      audio.load()
+      if (error) reject(error)
+      else resolve()
+    }
+    signal.addEventListener('abort', stopped, { once: true })
+    audio.addEventListener('ended', ended, { once: true })
+    audio.addEventListener('error', failed, { once: true })
+    void audio.play().catch(failed)
+  })
+}
+
+export async function say(text: string, voices: Voice[], key: string, rate: number, options: Narration = {}) {
+  const previous = active
+  previous?.abort()
+  const controller = new AbortController()
+  active = controller
+  const { signal } = controller
+  const speed = Math.max(.75, Math.min(1, rate || 1))
+  const accent = getAccent(key, options.accent)
+  try {
+    if (previous && cancelVoice) {
+      cancelVoice()
+      await TextToSpeech.stop().catch(() => {})
+    }
+    const automatic = !voices.some(voice => voice.voiceURI === key)
+    if (automatic && accent !== 'in') {
+      const url = await bundled(text, accent)
+      if (url && !signal.aborted) {
+        try { await playClip(url, speed, signal); return } catch { /* Continue with the next narration source. */ }
+      }
+      if (accent === 'us' && !signal.aborted) {
+        try {
+          const { orpheusClips } = await import('./voice-cache')
+          const clips = await orpheusClips(text, options.coach, signal)
+          if (clips.length) {
+            for (const audio of clips) {
+              const source = URL.createObjectURL(audio)
+              try { await playClip(source, speed, signal) } finally { URL.revokeObjectURL(source) }
+            }
+            return
+          }
+        } catch { /* A cloud failure never blocks offline narration. */ }
+      }
+    }
+    if (signal.aborted) throw new Error('Narration stopped.')
+    await speakNative(text, voices, key, speed, accent)
+  } finally {
+    if (active === controller) active = undefined
+  }
+}
 export function stopVoice() {
+  active?.abort()
+  active = undefined
   cancelVoice?.()
   return native ? TextToSpeech.stop() : Promise.resolve()
 }
