@@ -1,10 +1,6 @@
 name: Generate Kokoro Narration
 
 on:
-  push:
-    branches: [english4u-phase-2]
-    paths:
-      - '.github/workflows/narration.yml'
   workflow_dispatch:
     inputs:
       accent:
