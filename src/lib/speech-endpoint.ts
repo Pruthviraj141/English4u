@@ -199,3 +199,70 @@ export function adaptiveVoiceThresholds(noiseFloor: number): { on: number; hold:
     hold: Math.min(0.36, Math.max(0.15, clamped + 0.08)),
   }
 }
+
+export type SpeechResolutionMode = 'offline' | 'offline-fallback' | 'system'
+
+export interface SpeechResolution {
+  offline: boolean
+  locale: string
+  mode: SpeechResolutionMode
+}
+
+const preferredEnglishLocales = ['en-in', 'en-us', 'en-gb', 'en-au', 'en-ca']
+const normLocale = (locale: string) => locale.replaceAll('_', '-').toLowerCase()
+const isEnglishLocale = (locale: string) => /^en(-|$)/i.test(normLocale(locale))
+
+function pickEnglishLocale(candidates: readonly string[], requested: string): string | null {
+  const target = normLocale(requested)
+  const exact = candidates.find(item => normLocale(item) === target)
+  if (exact) return exact.replaceAll('_', '-')
+  for (const preferred of preferredEnglishLocales) {
+    const match = candidates.find(item => normLocale(item) === preferred)
+    if (match) return match.replaceAll('_', '-')
+  }
+  const anyEnglish = candidates.find(isEnglishLocale)
+  return anyEnglish ? anyEnglish.replaceAll('_', '-') : null
+}
+
+/**
+ * Resolves the best speech recognition mode for the current device without changing
+ * behavior on devices that already have the requested offline pack installed.
+ */
+export function resolveSpeechMode(input: {
+  requestedLocale: string
+  available: boolean
+  installedLanguages: readonly string[]
+  systemLanguages: readonly string[]
+  allowNetwork: boolean
+}): SpeechResolution {
+  const requested = input.requestedLocale.replaceAll('_', '-')
+  const installed = input.installedLanguages
+  const system = input.systemLanguages
+  const requestedOffline = installed.some(item => normLocale(item) === normLocale(requested))
+
+  // 1. Exact requested offline pack installed (zero change on devices that already work).
+  if (requestedOffline) {
+    return { offline: true, locale: requested, mode: 'offline' }
+  }
+
+  // 2. Another offline English pack is installed (stays 100% offline, avoids hard block).
+  const fallbackOffline = pickEnglishLocale(installed, requested)
+  if (fallbackOffline) {
+    return { offline: true, locale: fallbackOffline, mode: 'offline-fallback' }
+  }
+
+  // 3. No offline English pack reported (Android <=12, unsupported ROMs, or pack missing):
+  //    fall back gracefully to standard Android system recognition when available.
+  if (input.available || system.some(isEnglishLocale)) {
+    const systemMatch = system.length ? pickEnglishLocale(system, requested) : requested
+    if (systemMatch) {
+      return { offline: false, locale: systemMatch, mode: 'system' }
+    }
+    if (input.allowNetwork) {
+      return { offline: false, locale: requested, mode: 'system' }
+    }
+    throw new Error('Choose an English recognition language supported by your phone in Settings.')
+  }
+
+  throw new Error('Android speech recognition is unavailable on this device. You can still listen to all sentences offline.')
+}

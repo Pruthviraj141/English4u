@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { align, words } from '../src/lib/scoring.ts'
-import { adaptiveVoiceThresholds, combineTranscript, endpointSilenceMs, fuzzyTokenMatch, isSentenceLikelyComplete, matchedWordFlags, sentenceProgress } from '../src/lib/speech-endpoint.ts'
+import { adaptiveVoiceThresholds, combineTranscript, endpointSilenceMs, fuzzyTokenMatch, isSentenceLikelyComplete, matchedWordFlags, resolveSpeechMode, sentenceProgress } from '../src/lib/speech-endpoint.ts'
 import { nextStage } from '../src/features/practice/state.ts'
 
 const data = name => JSON.parse(readFileSync(new URL(`../src/data/${name}.json`, import.meta.url)))
@@ -164,4 +164,50 @@ test('sentence-aware speech endpointing prevents premature mid-sentence cutoff',
   assert.deepEqual(combineTranscript('I went home', undefined), { accumulated: 'I went home', text: 'I went home' })
   assert.deepEqual(combineTranscript('I went home', ['ignored'], 'I went home and cooked dinner'), { accumulated: 'I went home and cooked dinner', text: 'I went home and cooked dinner' })
   assert.deepEqual(matchedWordFlags('I like warm tea', 'i like tea'), [true, true, false, true])
+})
+
+test('resolveSpeechMode preserves offline en-IN and falls back gracefully on other devices', () => {
+  // Devices with en-IN installed offline behave identically to before.
+  assert.deepEqual(resolveSpeechMode({
+    requestedLocale: 'en-IN',
+    available: true,
+    installedLanguages: ['en-IN', 'en-US'],
+    systemLanguages: ['en-IN', 'en-US'],
+    allowNetwork: false,
+  }), { offline: true, locale: 'en-IN', mode: 'offline' })
+
+  // Android 13+ with another offline English pack stays 100% offline.
+  assert.deepEqual(resolveSpeechMode({
+    requestedLocale: 'en-IN',
+    available: true,
+    installedLanguages: ['en-US'],
+    systemLanguages: ['en-IN', 'en-US'],
+    allowNetwork: false,
+  }), { offline: true, locale: 'en-US', mode: 'offline-fallback' })
+
+  // Android 12 or ROMs reporting no offline packs fall back to system recognition.
+  assert.deepEqual(resolveSpeechMode({
+    requestedLocale: 'en-IN',
+    available: true,
+    installedLanguages: [],
+    systemLanguages: ['en-US'],
+    allowNetwork: false,
+  }), { offline: false, locale: 'en-US', mode: 'system' })
+
+  assert.deepEqual(resolveSpeechMode({
+    requestedLocale: 'en-IN',
+    available: true,
+    installedLanguages: [],
+    systemLanguages: [],
+    allowNetwork: false,
+  }), { offline: false, locale: 'en-IN', mode: 'system' })
+
+  // Device with no speech service at all gives a clear offline-listening message.
+  assert.throws(() => resolveSpeechMode({
+    requestedLocale: 'en-IN',
+    available: false,
+    installedLanguages: [],
+    systemLanguages: [],
+    allowNetwork: false,
+  }), /unavailable/i)
 })

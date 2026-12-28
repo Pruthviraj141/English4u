@@ -5,7 +5,9 @@ import {
   adaptiveVoiceThresholds,
   combineTranscript,
   endpointSilenceMs,
+  resolveSpeechMode,
   sentenceProgress,
+  type SpeechResolution,
 } from '../lib/speech-endpoint'
 import { native } from './audio'
 
@@ -13,7 +15,7 @@ const InstalledSpeech = registerPlugin<{ languages(options: { locale: string }):
 const normalizedLocale = (locale: string) => locale.replaceAll('_', '-').toLowerCase()
 
 export async function speechStatus(locale: string) {
-  if (!native) return { available: false, offline: false, permission: 'Android only', languages: [] as string[], systemLanguages: [] as string[] }
+  if (!native) return { available: false, offline: false, permission: 'Android only', languages: [] as string[], installedLanguages: [] as string[], systemLanguages: [] as string[] }
   const [{ available }, { speechRecognition }, installed, system] = await Promise.all([
     SpeechRecognition.available(),
     SpeechRecognition.checkPermissions(),
@@ -22,21 +24,23 @@ export async function speechStatus(locale: string) {
   ])
   const offline = installed.languages.some(language => normalizedLocale(language) === normalizedLocale(locale))
   const languages = [...new Set([...installed.languages, ...system.languages])]
-  return { available: available || offline, offline, permission: speechRecognition, languages, systemLanguages: system.languages }
+  return { available: available || offline, offline, permission: speechRecognition, languages, installedLanguages: installed.languages, systemLanguages: system.languages }
 }
-export async function prepareSpeech(locale: string, allowNetwork: boolean) {
+export async function prepareSpeech(locale: string, allowNetwork: boolean): Promise<SpeechResolution> {
   const status = await speechStatus(locale)
-  if (!status.available) throw new Error(native ? 'Android speech recognition is unavailable.' : 'Use the Android app for microphone practice.')
-  if (!status.offline && !allowNetwork) throw new Error('Offline recognition is unavailable for this language. Enable system recognition in Settings or install an offline language pack.')
-  if (!status.offline && status.systemLanguages.length && !status.systemLanguages.some(language => normalizedLocale(language) === normalizedLocale(locale) || normalizedLocale(language) === 'en')) {
-    throw new Error('Choose a recognition language supported by your system in Settings.')
-  }
+  const resolution = resolveSpeechMode({
+    requestedLocale: locale,
+    available: status.available,
+    installedLanguages: status.installedLanguages,
+    systemLanguages: status.systemLanguages,
+    allowNetwork,
+  })
   let permission = status.permission
   if (permission === 'prompt' || permission === 'prompt-with-rationale') {
     permission = (await SpeechRecognition.requestPermissions()).speechRecognition
   }
   if (permission !== 'granted') throw new Error('Allow microphone access in Android app settings and try again.')
-  return status.offline
+  return resolution
 }
 export interface Capture {
   result: Promise<{ text: string; seconds: number; instant?: boolean }>

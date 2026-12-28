@@ -9,6 +9,7 @@ import { align, words } from '../../lib/scoring'
 import { isSentenceLikelyComplete, matchedWordFlags } from '../../lib/speech-endpoint'
 import { beginRecording, cancelPreload, cancelRecording, endRecording, native, preloadNarration, prepareRecording, recordingLevel, say, stopVoice, type Voice } from '../../services/audio'
 import { listen, NoSpeech, RecognitionInterrupted, prepareSpeech, type Capture } from '../../services/speech'
+import type { SpeechResolution } from '../../lib/speech-endpoint'
 import { playDing } from '../../services/sfx'
 import { dayKey, tap, timeLabel, type Aggregate, type SessionConfig, type Settings } from '../../services/storage'
 import { Report, type Attempt, type JourneyResult } from '../reports/Report'
@@ -53,7 +54,8 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
   const promptSeconds = useRef(0)
   const narratorDone = useRef(false)
   const countedDown = useRef(false)
-  const nativeOffline = useRef<boolean | undefined>(undefined)
+  const nativeTarget = useRef<SpeechResolution | null>(null)
+  const [speechNotice, setSpeechNotice] = useState('')
   const recordingAllowed = useRef(false)
   const preflight = useRef<Promise<void> | null>(null)
   const requestingPermission = useRef(false)
@@ -281,12 +283,15 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
     return Math.max(0, remainingRef.current - elapsed)
   }
   async function prepare(useCloud: boolean) {
-    if (useCloud || along ? recordingAllowed.current : nativeOffline.current !== undefined) return
+    if (useCloud || along ? recordingAllowed.current : nativeTarget.current !== null) return
     if (!preflight.current) {
       requestingPermission.current = true
       preflight.current = (useCloud || along
         ? prepareRecording().then(() => { recordingAllowed.current = true })
-        : prepareSpeech(settings.locale, settings.network).then(offline => { nativeOffline.current = offline }))
+        : prepareSpeech(settings.locale, settings.network).then(resolution => {
+          nativeTarget.current = resolution
+          setSpeechNotice(resolution.mode === 'system' ? 'Using system speech recognition' : '')
+        }))
         .finally(() => { requestingPermission.current = false; preflight.current = null })
     }
     await preflight.current
@@ -414,11 +419,16 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
         if (valid()) move(previous === 'review' ? 'review' : 'ready')
         return
       }
-      await prepare(useCloud)
+      let micError: unknown = null
+      try {
+        await prepare(useCloud)
+      } catch (failure) {
+        micError = failure
+      }
       if (!valid()) return
       if (document.hidden || !(await NativeApp.getState()).isActive) { if (valid()) pause(); return }
       if (!valid()) return
-      if (!countedDown.current) {
+      if (!countedDown.current && !micError) {
         move('countdown')
         await delay(450)
         if (!valid()) return
@@ -431,6 +441,8 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
         narratorDone.current = true
         move('preparing')
       }
+      // If speech recognition failed on this device, still let the user hear the bundled audio first.
+      if (micError) throw micError
       if (along || useCloud) { await recordTurn(turn, useCloud, valid); return }
 
       let silent = 0
@@ -444,7 +456,8 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
         const limit = shadow ? Math.max(20, Math.min(48, Math.round(14 + turns * 1.4))) : Math.max(1, Math.min(60, secondsLeft()))
         move('preparing')
         setLiveSpeech('')
-        const current = listen(settings.locale, nativeOffline.current === true, limit, () => {
+        const target = nativeTarget.current
+        const current = listen(target?.locale ?? settings.locale, target?.offline === true, limit, () => {
           if (!valid() || finishRequested.current) return
           if (!shadow && turnClock.current === null) turnClock.current = performance.now()
           move('listening')
@@ -644,7 +657,7 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
         </div>
         <VoiceWave mode={stage === 'listening' ? 'listening' : stage === 'playing' ? 'playing' : 'idle'} />
         <p className="listen-state" role="status">{dot && <i aria-hidden />}{along && stage === 'playing' ? 'Speak along' : cloud && stage === 'listening' ? 'Recording for cloud transcription' : loadingNarration ? 'Getting audio ready…' : stageCopy[stage]}</p>
-        <p className="supporting control-note" role={error ? 'status' : undefined}>{error || (!native ? 'Open the Android app to practise aloud.' : along ? 'Headphones recommended' : cloud && stage === 'listening' ? 'Record for at least 10 seconds, then finish.' : shadow && stage === 'listening' && liveFlags ? (liveComplete ? 'Got the full sentence…' : `${liveMatched}/${liveFlags.length} words heard`) : wordCount ? `${wordCount} recognised words` : '')}</p>
+        <p className="supporting control-note" role={error ? 'status' : undefined}>{error || (!native ? 'Open the Android app to practise aloud.' : along ? 'Headphones recommended' : cloud && stage === 'listening' ? 'Record for at least 10 seconds, then finish.' : shadow && stage === 'listening' && liveFlags ? (liveComplete ? 'Got the full sentence…' : `${liveMatched}/${liveFlags.length} words heard`) : wordCount ? `${wordCount} recognised words` : speechNotice)}</p>
       </div>
       <div className="session-actions">
         {shadow && !along && config.replay !== false && <Button className="secondary" disabled={!native || stage === 'countdown' || savingTurn}
