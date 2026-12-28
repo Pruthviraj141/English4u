@@ -24,8 +24,8 @@ export function Home({ settings, entries, resume, onResume, onStart, onChange, o
     </header>
     <div className="today">
       <div><span className="today-icon"><Target size={18} aria-hidden /></span><div><strong>{timeLabel(seconds)}</strong><small>of {settings.goal} min today</small></div></div>
-      <div><span className="today-icon amber"><Flame size={18} aria-hidden /></span><div><strong>{currentStreak} {currentStreak === 1 ? 'day' : 'days'}</strong><small>Current streak</small></div></div>
-      <div className="goal-track" role="progressbar" aria-label="Daily speaking goal" aria-valuemin={0} aria-valuemax={goal} aria-valuenow={Math.floor(Math.min(seconds, goal))}>
+      <div><span className={`today-icon amber${currentStreak > 0 ? ' streak-live' : ''}`}><Flame size={18} aria-hidden /></span><div><strong>{currentStreak} {currentStreak === 1 ? 'day' : 'days'}</strong><small>Current streak</small></div></div>
+      <div className={`goal-track${seconds >= goal ? ' goal-complete' : ''}`} role="progressbar" aria-label="Daily speaking goal" aria-valuemin={0} aria-valuemax={goal} aria-valuenow={Math.floor(Math.min(seconds, goal))}>
         <m.span initial={false} animate={{ scaleX: Math.min(1, seconds / goal) }} transition={spring} />
       </div>
     </div>

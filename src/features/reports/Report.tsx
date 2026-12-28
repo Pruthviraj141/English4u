@@ -2,12 +2,13 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { ArrowRight, Check, Headphones, RotateCcw, Volume2 } from 'lucide-react'
 import { m, useReducedMotion } from 'motion/react'
 import { Button, modeInfo } from '../../components/ui'
-import { FlyingSky, Illustration, SparkBurst } from '../../components/Illustration'
+import { FlyingSky, Illustration, ScoreRing, SparkBurst } from '../../components/Illustration'
 import type { SessionConfig, Settings } from '../../services/storage'
 import { timeLabel } from '../../services/storage'
 import type { Sentence, Prompt } from '../../data/content'
 import { words, type align } from '../../lib/scoring'
 import { native, say, stopVoice, type Voice } from '../../services/audio'
+import { playComplete } from '../../services/sfx'
 
 export interface Attempt {
   item: Sentence | Prompt
@@ -38,14 +39,15 @@ function CountUp({ value, display = String, reduced = false }: { value: number; 
   }, [value, prefersReduced, reduced])
   return <span aria-label={display(value)}>{display(prefersReduced || reduced ? value : shown)}</span>
 }
-export function Report({ config, attempts, planned, voices, reduced, coach, name, onDone, onAgain, onNew }: {
-  config: SessionConfig; attempts: Attempt[]; planned: number; voices: Voice[]; reduced: boolean; coach: Settings['coach']; name: string; onDone: () => void; onAgain: () => void; onNew: () => void
+export function Report({ config, attempts, planned, voices, reduced, sound = true, coach, name, onDone, onAgain, onNew }: {
+  config: SessionConfig; attempts: Attempt[]; planned: number; voices: Voice[]; reduced: boolean; sound?: boolean; coach: Settings['coach']; name: string; onDone: () => void; onAgain: () => void; onNew: () => void
 }) {
   const reducedMotion = useReducedMotion()
   const [playing, setPlaying] = useState('')
   const [message, setMessage] = useState('')
   const media = useRef<HTMLAudioElement>(null)
   const playbackId = useRef(0)
+  const chimePlayed = useRef(false)
   const completed = attempts.filter(attempt => !attempt.skipped)
   const seconds = completed.reduce((sum, attempt) => sum + attempt.seconds, 0)
   const recognisedWords = completed.reduce((sum, attempt) => sum + words(attempt.speech).length, 0)
@@ -59,6 +61,9 @@ export function Report({ config, attempts, planned, voices, reduced, coach, name
   const guided = config.mode === 'shadowing' && config.approach === 'guided'
   const complete = hasSpeaking && completed.length >= planned
 
+  useEffect(() => {
+    if (hasSpeaking && !chimePlayed.current) { chimePlayed.current = true; playComplete(sound) }
+  }, [hasSpeaking, sound])
   useEffect(() => {
     const player = media.current
     const stopPlayback = () => { playbackId.current++; player?.pause(); void stopVoice().catch(() => {}) }
@@ -94,10 +99,21 @@ export function Report({ config, attempts, planned, voices, reduced, coach, name
         <FlyingSky variant="home" />
         <SparkBurst count={20} className="report-burst" />
       </>}
-      {hasSpeaking ? <Illustration expression="cheer" reveal float /> : <m.span className="report-mark" initial={reduced ? false : { scale: .8, opacity: .45 }} animate={{ scale: 1, opacity: 1 }}><Check size={33} aria-hidden /></m.span>}
+      {hasSpeaking ? <Illustration expression="celebrate" reveal float /> : <m.span className="report-mark" initial={reduced ? false : { scale: .8, opacity: .45 }} animate={{ scale: 1, opacity: 1 }}><Check size={33} aria-hidden /></m.span>}
+      {hasSpeaking && <m.span className="milestone-stamp"
+        initial={reduced ? false : { scale: 1.45, opacity: 0, rotate: -10 }}
+        animate={{ scale: 1, opacity: 1, rotate: -2 }}
+        transition={{ type: 'spring', stiffness: 420, damping: 22, delay: .14 }}>
+        {complete ? 'Session Complete' : 'Great Practice'}
+      </m.span>}
       <p>{modeInfo[config.mode].title}</p>
       <h1>{complete ? 'Session complete' : hasSpeaking ? 'Practice saved' : 'Session ended'}</h1>
       <p>{hasSpeaking ? 'You made time to use your voice today.' : 'You can start a new practice whenever you’re ready.'}</p>
+      {hasSpeaking && (score !== null ? (
+        <ScoreRing value={score / 100} label={`${score} percent average word match`} color="var(--green)" />
+      ) : (
+        <ScoreRing value={completed.length / Math.max(1, planned)} label={`${completed.length} of ${planned} completed`} color="var(--sky)" />
+      ))}
     </section>
     <m.section className="report-metrics" aria-label="Session metrics" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: reduced ? 0 : .12 }}>
       <div><small>{config.mode === 'shadowing' ? 'Sentences completed' : config.mode === 'interview' ? 'Questions answered' : 'Prompts completed'}</small>

@@ -34,7 +34,7 @@ export function Progress({ entries, goal, seen, onPractice }: { entries: Aggrega
         <Target size={21} aria-hidden />
       </div>
       <div><h2>Today’s goal</h2><p><strong>{timeLabel(today)}</strong> of {goal} min</p></div>
-      <span className="streak-mark"><Flame size={19} aria-hidden /> {currentStreak} {currentStreak === 1 ? 'day' : 'days'}</span>
+      <span className={`streak-mark${currentStreak > 0 ? ' streak-live' : ''}`}><Flame size={19} aria-hidden /> {currentStreak} {currentStreak === 1 ? 'day' : 'days'}</span>
     </section>
     <section className="progress-summary" aria-label="Practice totals">
       <div><small>Total speaking</small><strong>{timeLabel(total)}</strong></div>
@@ -56,8 +56,9 @@ export function Progress({ entries, goal, seen, onPractice }: { entries: Aggrega
     <section className="card section">
       <h2><CalendarDays size={20} aria-hidden /> Last 7 days</h2>
       <div className="week" role="list" aria-label="Daily speaking time">
-        {week.map(day => <div className="week-day" key={day.key} role="listitem" aria-label={`${day.label}, ${timeLabel(day.seconds)}`}>
-          <div className="week-rail"><m.span initial={{ scaleY: 0 }} animate={{ scaleY: day.seconds / maximum }} /></div><small>{day.label}</small>
+        {week.map((day, idx) => <div className="week-day" key={day.key} role="listitem" aria-label={`${day.label}, ${timeLabel(day.seconds)}`}>
+          <div className="week-rail"><m.span initial={{ scaleY: 0 }} animate={{ scaleY: day.seconds / maximum }}
+            transition={{ type: 'spring', stiffness: 320, damping: 24, delay: idx * .05 }} /></div><small>{day.label}</small>
         </div>)}
       </div>
     </section>

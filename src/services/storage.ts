@@ -14,6 +14,7 @@ export interface Settings {
   auto: boolean
   theme: 'light' | 'dark' | 'system'
   haptics: boolean
+  sound?: boolean
   reduced: boolean
   network: boolean
   locale: string
@@ -48,7 +49,7 @@ export interface Aggregate {
 }
 export const defaults: Settings = {
   name: '', goal: 5, minutes: 5, voice: '', rate: 1, subtitles: true, auto: true,
-  theme: 'light', haptics: true, reduced: false, network: false, locale: 'en-IN',
+  theme: 'light', haptics: true, sound: true, reduced: false, network: false, locale: 'en-IN',
   interests: ['everyday', 'technology', 'workplace'],
   practiceVersion: 2,
   coach: { endpoint: '', token: '', feedback: false, transcription: false },

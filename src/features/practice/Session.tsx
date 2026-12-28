@@ -1,17 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { App as NativeApp } from '@capacitor/app'
 import { ArrowLeft, ArrowRight, AudioLines, Check, Headphones, Lightbulb, Mic, Pause, Play, RotateCcw, SkipForward, Volume2 } from 'lucide-react'
-import { m } from 'motion/react'
-import { FlyingSky, Illustration, SparkBurst } from '../../components/Illustration'
+import { AnimatePresence, m } from 'motion/react'
+import { FlyingSky, Illustration, SparkBurst, VoiceWave } from '../../components/Illustration'
 import { Button, IconButton, Sheet, modeInfo, spring } from '../../components/ui'
 import { topics, type LessonItem } from '../../data/content'
 import { align, words } from '../../lib/scoring'
 import { beginRecording, cancelPreload, cancelRecording, endRecording, native, preloadNarration, prepareRecording, recordingLevel, say, stopVoice, type Voice } from '../../services/audio'
 import { listen, NoSpeech, RecognitionInterrupted, prepareSpeech, type Capture } from '../../services/speech'
+import { playDing } from '../../services/sfx'
 import { dayKey, tap, timeLabel, type Aggregate, type SessionConfig, type Settings } from '../../services/storage'
 import { Report, type Attempt } from '../reports/Report'
 import { nextStage, type Stage } from './state'
 
+const praisePool = ['Nice!', 'Smooth!', 'Great flow!', 'Spot on!', 'Clean!']
 const stageCopy: Record<Stage, string> = {
   countdown: 'Get ready', ready: 'Ready when you are', playing: 'Listen', preparing: 'Your turn',
   listening: 'Listening…', processing: 'Capturing your answer…', paused: 'Practice paused',
@@ -33,6 +35,9 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
   const [remaining, setRemaining] = useState(config.minutes * 60)
   const [wordCount, setWordCount] = useState(0)
   const [nativeOverride, setNativeOverride] = useState(false)
+  const [coachPop, setCoachPop] = useState<{ id: number; text: string; combo: number } | null>(null)
+  const comboRef = useRef(0)
+  const popSeq = useRef(0)
   const stageRef = useRef<Stage>('ready')
   const attemptsRef = useRef<Attempt[]>([])
   const pendingRef = useRef<Attempt | null>(null)
@@ -60,6 +65,7 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
   const stopping = useRef<Promise<unknown>>(Promise.resolve())
   const urls = useRef(new Set<string>())
   const level = useRef<HTMLSpanElement>(null)
+  const controlsRef = useRef<HTMLDivElement>(null)
   const reenter = useRef<() => void>(() => {})
   const shadow = config.mode === 'shadowing'
   const along = shadow && config.approach === 'along'
@@ -93,6 +99,7 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
     recorderEnd.current = null
     recording.current = false
     if (level.current) level.current.style.setProperty('--input-level', '0')
+    if (controlsRef.current) controlsRef.current.style.setProperty('--input-level', '0')
     settleClock()
     stopping.current = Promise.allSettled([
       stopping.current,
@@ -231,10 +238,19 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
     result.day ??= dayKey()
     pendingRef.current = result
     setPending(result)
+    if (!result.skipped) {
+      comboRef.current++
+      const combo = comboRef.current
+      const text = combo >= 5 ? `${combo} in a row!` : combo === 3 ? '3 in a row!' : praisePool[(combo - 1) % praisePool.length]
+      setCoachPop({ id: ++popSeq.current, text, combo })
+      playDing(settings.sound !== false)
+    } else {
+      comboRef.current = 0
+    }
     move('review')
     if (!config.auto && config.mode !== 'free') return
     const token = operation.current
-    await delay(340)
+    await delay(440)
     if (operation.current === token && stageRef.current === 'review') advance(result)
   }
   const attemptFor = (turn: LessonItem): Attempt => ({
@@ -272,6 +288,7 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
         samples++
         if (value >= .006) audibleSamples++
         level.current?.style.setProperty('--input-level', String(Math.sqrt(value)))
+        controlsRef.current?.style.setProperty('--input-level', String(Math.sqrt(value)))
         timer = setTimeout(() => void meter(), 180)
       } catch {
         // The recording status still works if audio levels are unavailable.
@@ -336,7 +353,12 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
     const token = ++operation.current
     const valid = () => operation.current === token
     const useCloud = cloud && !forceNative
-    const meter = (value: number) => { if (valid()) level.current?.style.setProperty('--input-level', String(value)) }
+    const meter = (value: number) => {
+      if (!valid()) return
+      const v = String(value)
+      level.current?.style.setProperty('--input-level', v)
+      controlsRef.current?.style.setProperty('--input-level', v)
+    }
     setError('')
     finishRequested.current = false
     if (!replayOnly) {
@@ -477,25 +499,42 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
 
   return <section className={`session-view session-${accent}`} hidden={parked}>
     {stage === 'completed' ? <Report config={config} attempts={attempts} planned={items.length} voices={voices} coach={settings.coach} name={settings.name}
-      reduced={settings.reduced} onDone={onClose} onAgain={onAgain} onNew={onNew} /> : <>
+      reduced={settings.reduced} sound={settings.sound !== false} onDone={onClose} onAgain={onAgain} onNew={onNew} /> : <>
       <header className="session-header"><IconButton label="Leave practice" onClick={leave}><ArrowLeft size={23} aria-hidden /></IconButton>
         <div><strong>{modeInfo[config.mode].title}</strong><small>{topic?.short ?? (config.topic === 'custom' ? 'Custom topic' : '')}</small></div>
         <span aria-label={`Exercise ${index + 1} of ${items.length}`}>{index + 1}/{items.length}</span>
       </header>
-      <div className="unit-track" aria-hidden>{items.map((entry, i) => <m.span key={entry.id} className={i <= index ? 'filled' : ''}
-        initial={false} animate={{ opacity: i === index ? .8 : 1 }} />)}</div>
-      <m.div key={item.id} className="sentence-card" initial={{ opacity: 0, y: 8, scale: .99 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ duration: .2 }}>
-        <FlyingSky variant="session" active={stage === 'playing' || stage === 'listening' || stage === 'review'} />
-        <p>{shadow ? along ? 'Speak just behind the narrator' : 'Listen, then say it back' : config.mode === 'interview' ? 'Interview question' : 'Your speaking prompt'}</p>
-        <h1>{showText ? item.text : 'Listen for the full sentence'}</h1>
-        {'hint' in item && <details><summary><Lightbulb size={16} aria-hidden /> Speaking hints</summary><p>{item.hint}</p></details>}
-      </m.div>
+      <div className="unit-track" aria-hidden>{items.map((entry, i) => <m.span key={entry.id} className={`${i < index ? 'filled' : i === index ? 'filled current' : ''}`}
+        initial={false} animate={{ scaleX: i <= index ? 1 : .98, opacity: i === index ? .92 : 1 }} transition={spring} />)}</div>
+      <div className="card-deck">
+        <AnimatePresence mode="popLayout" initial={false}>
+          <m.div key={item.id} className={`sentence-card${stage === 'review' ? ' card-complete' : ''}`}
+            initial={{ opacity: 0, x: 24, rotate: 1.4, scale: .98 }}
+            animate={{ opacity: 1, x: 0, rotate: 0, scale: 1 }}
+            exit={{ opacity: 0, x: -24, rotate: -1.4, scale: .97 }}
+            transition={{ type: 'spring', stiffness: 360, damping: 28 }}>
+            <FlyingSky variant="session" active={stage === 'playing' || stage === 'listening' || stage === 'review'} />
+            <p>{shadow ? along ? 'Speak just behind the narrator' : 'Listen, then say it back' : config.mode === 'interview' ? 'Interview question' : 'Your speaking prompt'}</p>
+            <h1>{showText ? item.text : 'Listen for the full sentence'}</h1>
+            {'hint' in item && <details><summary><Lightbulb size={16} aria-hidden /> Speaking hints</summary><p>{item.hint}</p></details>}
+          </m.div>
+        </AnimatePresence>
+      </div>
       {!shadow && <p className="speaking-clock" aria-label="Speaking time remaining">{timeLabel(remaining)} <small>remaining</small></p>}
-      <div className={`audio-controls ${stage}`}>
+      <div className={`audio-controls ${stage}`} ref={controlsRef}>
         <div className="audio-orbit">
           <span className="orbit-ring" aria-hidden />
           <span className="orbit-level" ref={level} aria-hidden />
-          {stage === 'review' && <SparkBurst count={14} />}
+          {stage === 'review' && <SparkBurst count={16} />}
+          <AnimatePresence>
+            {stage === 'review' && coachPop && (
+              <m.span key={coachPop.id} className="fly-plus" aria-hidden
+                initial={{ opacity: 0, y: 12, scale: .7 }}
+                animate={{ opacity: [0, 1, 1, 0], y: -96, scale: [0.7, 1.12, 1, .88] }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: .72, ease: [.22, 1, .36, 1] }}>+1</m.span>
+            )}
+          </AnimatePresence>
           <m.button type="button" className="microphone" aria-label={stage === 'paused' ? 'Resume practice' : busy ? 'Pause practice' : stage === 'review' ? 'Next item' : shadow ? 'Start narration' : 'Start listening'}
             whileTap={{ scale: .91 }} transition={spring} onClick={() => {
               if (stage === 'paused') resume()
@@ -509,11 +548,22 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
           </m.button>
           <Illustration
             className={`session-companion stage-${stage}`}
-            expression={stage === 'review' ? 'cheer' : stage === 'playing' ? 'listen' : stage === 'listening' ? 'speak' : stage === 'processing' || stage === 'paused' || stage === 'error' ? 'think' : 'idle'}
+            expression={stage === 'review' ? 'celebrate' : stage === 'playing' ? 'listen' : stage === 'listening' ? 'speak' : 'idle'}
             float={stage === 'listening' || stage === 'playing' || stage === 'ready'}
+            peek={stage === 'ready' || stage === 'preparing'}
             reveal={stage === 'review'}
           />
+          <AnimatePresence>
+            {stage === 'review' && coachPop && (
+              <m.span key={`pop-${coachPop.id}`} className="coach-pop" aria-hidden
+                initial={{ opacity: 0, y: 8, scale: .78, rotate: -4 }}
+                animate={{ opacity: 1, y: 0, scale: 1, rotate: 0 }}
+                exit={{ opacity: 0, y: -6, scale: .9 }}
+                transition={{ type: 'spring', stiffness: 460, damping: 24 }}>{coachPop.text}</m.span>
+            )}
+          </AnimatePresence>
         </div>
+        <VoiceWave mode={stage === 'listening' ? 'listening' : stage === 'playing' ? 'playing' : 'idle'} />
         <p className="listen-state" role="status">{dot && <i aria-hidden />}{along && stage === 'playing' ? 'Speak along' : cloud && stage === 'listening' ? 'Recording for cloud transcription' : stageCopy[stage]}</p>
         <p className="supporting control-note" role={error ? 'status' : undefined}>{error || (!native ? 'Open the Android app to practise aloud.' : along ? 'Headphones recommended' : cloud && stage === 'listening' ? 'Record for at least 10 seconds, then finish.' : wordCount ? `${wordCount} recognised words` : '')}</p>
       </div>

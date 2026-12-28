@@ -9,7 +9,7 @@ export function Welcome({ launching, onName }: { launching: boolean; onName: (na
   return <section className="launch-screen">
     {launching ? <m.div className="launch-inner launch-splash" initial={{ opacity: 0, scale: .96 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: .28 }}>
       <FlyingSky variant="splash" />
-      <Illustration reveal float expression="cheer" />
+      <Illustration reveal float expression="celebrate" />
       <h1>English4u</h1>
       <p className="splash-dev">{developerCredit}</p>
       <span className="splash-loader" aria-hidden><i /></span>

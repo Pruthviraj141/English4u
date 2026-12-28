@@ -48,9 +48,9 @@ export function Settings({ settings, onChange, onClear, voices, onBackDialog }: 
   useEffect(() => () => { previewId.current++; void stopVoice().catch(() => {}) }, [])
   const localeChoices = [...new Set([locale, ...(status?.languages.filter(language => /^en([-_]|$)/i.test(language)) ?? []).map(language => language.replace('_', '-')),
     ...Object.keys(englishNames)])]
-  const renderToggle = (name: 'auto' | 'subtitles' | 'haptics' | 'reduced' | 'network', label: string, hint?: string) =>
+  const renderToggle = (name: 'auto' | 'subtitles' | 'haptics' | 'sound' | 'reduced' | 'network', label: string, hint?: string) =>
     <label className="toggle-row"><span><strong>{label}</strong>{hint && <small>{hint}</small>}</span>
-      <input type="checkbox" role="switch" checked={settings[name]} onChange={event => onChange({ [name]: event.target.checked })} />
+      <input type="checkbox" role="switch" checked={name === 'sound' ? settings.sound !== false : settings[name]} onChange={event => onChange({ [name]: event.target.checked })} />
     </label>
   async function togglePreview() {
     const id = ++previewId.current
@@ -100,6 +100,7 @@ export function Settings({ settings, onChange, onClear, voices, onBackDialog }: 
     <section className="card settings-section"><h2><SlidersHorizontal size={20} aria-hidden /> Appearance and feedback</h2>
       <label className="field">Theme<select value={settings.theme} onChange={event => onChange({ theme: event.target.value as Preferences['theme'] })}><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
       {renderToggle('haptics', 'Haptic feedback')}
+      {renderToggle('sound', 'Sound effects', 'Soft chimes when completing sentences and sessions.')}
       {renderToggle('reduced', 'Reduce motion')}
     </section>
     <section className="card settings-section"><h2><Sparkles size={20} aria-hidden /> AI coach</h2>

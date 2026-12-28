@@ -16,6 +16,7 @@ import { clearInterruptedRecordings, getVoices, native, type Voice } from './ser
 import { sentenceFingerprint, similarFingerprint } from './lib/coach-contract'
 import { words } from './lib/scoring'
 import { defaults, read, save, tap, type Aggregate, type SessionConfig, type Settings as Preferences } from './services/storage'
+import { playTap } from './services/sfx'
 
 const tabs = [
   { id: 'home', label: 'Home', icon: House },
@@ -131,6 +132,7 @@ export default function App() {
   function changePage(next: Page) {
     if (next === page) return
     tap(settings.haptics)
+    playTap(settings.sound !== false)
     setDirection(tabs.findIndex(tab => tab.id === next) > tabs.findIndex(tab => tab.id === page) ? 1 : -1)
     setPage(next)
   }
