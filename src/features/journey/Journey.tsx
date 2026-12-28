@@ -25,7 +25,7 @@ export function JourneyCard({ progress, onOpen }: { progress: JourneyProgress; o
   const suggested = suggestedLevel(progress)
   const started = !!progress.lastLevel
   return <m.button ref={card} className="journey-promo" type="button" onClick={onOpen} whileTap={{ scale: .98 }} transition={spring}>
-    <FlyingSky variant="home" active={visible} />
+    <FlyingSky variant="journey" active={visible} />
     <span className="journey-promo-copy">
       <span className="journey-promo-label"><Map size={16} aria-hidden /> 100-level course</span>
       <strong>Fluency Journey</strong>
@@ -34,8 +34,8 @@ export function JourneyCard({ progress, onOpen }: { progress: JourneyProgress; o
         : 'Everyday conversations to confident interviews'}</span>
       <span className="journey-promo-action">{!suggested ? 'Revisit your journey' : started ? 'Continue your journey' : 'Start your journey'} <ArrowRight size={17} aria-hidden /></span>
     </span>
-    <span className="journey-promo-art" aria-hidden><Illustration expression={completed === 100 ? 'celebrate' : 'speak'} /></span>
-    <span className="journey-promo-progress"><span aria-hidden><i style={{ width: `${completed}%` }} /></span>{completed}/100 levels</span>
+    <span className="journey-promo-art" aria-hidden><Illustration expression={completed === 100 ? 'celebrate' : 'speak'} float /></span>
+    <span className="journey-promo-progress"><span aria-hidden><m.i initial={false} animate={{ scaleX: completed / 100 }} transition={spring} /></span>{completed}/100 levels</span>
   </m.button>
 }
 
@@ -140,13 +140,13 @@ export function Journey({ progress, animateEntry, reduced, showChapters, british
     <m.section key={chapter.id} className="journey-chapter" data-chapter={chapter.id}
       initial={entrance ? { opacity: 0, y: 8 } : false} animate={{ opacity: 1, y: 0 }} transition={{ duration: .2 }}>
       <div ref={banner} className="journey-chapter-banner">
-        <FlyingSky variant="home" active={bannerVisible} />
+        <FlyingSky variant="journey" active={bannerVisible} />
         <div className="journey-chapter-copy">
           <p><Icon size={17} aria-hidden /> Chapter {chapterIndex + 1} of 10</p>
           <h2>{chapter.title}</h2>
           <p>{chapter.note}</p>
         </div>
-        <Illustration expression={chapterDone === 10 ? 'celebrate' : chapter.id === 'interviews' ? 'interview' : 'listen'} />
+        <Illustration expression={chapterDone === 10 ? 'celebrate' : chapter.id === 'interviews' ? 'interview' : 'listen'} float reveal />
         <div className="journey-chapter-progress">
           <JourneyMeter value={chapterDone} max={10} /><span>{chapterDone}/10 levels</span>
         </div>
@@ -164,7 +164,10 @@ export function Journey({ progress, animateEntry, reduced, showChapters, british
             initial={entrance && i < 5 ? { opacity: 0, y: 7 } : false}
             animate={{ opacity: 1, y: 0 }} transition={{ duration: .19, delay: i < 5 ? i * .045 : 0 }}>
             {i < 9 && <svg className="journey-connector" viewBox="0 0 60 100" preserveAspectRatio="none" aria-hidden="true">
-              <path d={i % 2 === 0 ? 'M22 0 C22 50 38 50 38 100' : 'M38 0 C38 50 22 50 22 100'} vectorEffect="non-scaling-stroke" />
+              <m.path d={i % 2 === 0 ? 'M22 0 C22 50 38 50 38 100' : 'M38 0 C38 50 22 50 22 100'} vectorEffect="non-scaling-stroke"
+                initial={entrance && i < 5 ? { pathLength: 0 } : false}
+                animate={{ pathLength: 1 }}
+                transition={{ duration: .42, ease: [.22, 1, .36, 1], delay: i < 5 ? i * .06 : 0 }} />
             </svg>}
             <m.button type="button" className="journey-node" aria-label={`Level ${level.number}, ${level.title}, ${done === 10 ? 'completed' : `${done} of 10 practised`}`}
               onClick={() => setSelected(level)} whileTap={{ scale: .98 }} transition={spring}>

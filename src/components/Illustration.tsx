@@ -33,8 +33,8 @@ export function Illustration({ expression = 'idle', className = '', reveal = fal
           <path d="M67 92q9 13 18 0" stroke="var(--art-line)" strokeWidth="3.5" strokeLinecap="round" />}
         {listening && <>
           <path d="M19 75V62a57 47 0 0 1 114 0v13" stroke="var(--art-line)" strokeWidth="7" strokeLinecap="round" />
-          <rect x="12" y="67" width="15" height="27" rx="7" fill="var(--art-gold)" stroke="var(--art-line)" strokeWidth="3" />
-          <rect x="126" y="67" width="15" height="27" rx="7" fill="var(--art-gold)" stroke="var(--art-line)" strokeWidth="3" />
+          <rect className="mascot-cup" x="12" y="67" width="15" height="27" rx="7" fill="var(--art-gold)" stroke="var(--art-line)" strokeWidth="3" />
+          <rect className="mascot-cup" x="126" y="67" width="15" height="27" rx="7" fill="var(--art-gold)" stroke="var(--art-line)" strokeWidth="3" />
           <g className="mascot-note">
             <path d="M149 41v-15l9-2.5v13" stroke="var(--sky)" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" />
             <circle cx="146.5" cy="42" r="3" fill="var(--sky)" />
@@ -45,11 +45,13 @@ export function Illustration({ expression = 'idle', className = '', reveal = fal
           <rect x="119" y="70" width="21" height="36" rx="10" fill="var(--art-gold)" />
           <path d="M113 88v8a17 17 0 0 0 34 0v-8m-17 25v12m-10 0h20m-16-43h9m-9 7h9" />
           <path className="mascot-ray" d="M149 67l9-6m-4 17h12" />
+          <path className="mascot-ray mascot-ray-b" d="M159 54q11 18 0 36" strokeWidth="2.6" stroke="var(--sky)" fill="none" />
         </g>}
-        {interview && <g stroke="var(--art-line)" strokeWidth="3" strokeLinejoin="round">
+        {interview && <g className="mascot-briefcase" stroke="var(--art-line)" strokeWidth="3" strokeLinejoin="round">
           <path d="M130 97v-6h17v6" />
           <rect x="116" y="97" width="45" height="29" rx="7" fill="var(--art-gold)" />
           <path d="M116 108q22 12 45 0m-22 4v6" />
+          <path className="mascot-spark" d="M148 24v12m-6-6h12" stroke="var(--art-gold)" strokeWidth="3.5" strokeLinecap="round" />
         </g>}
         {(celebrate || expression === 'idle') && <>
           <path className="mascot-spark" d="M141 19v20m-10-10h20" stroke="var(--art-gold)" strokeWidth="4" strokeLinecap="round" />
@@ -63,40 +65,49 @@ export function Illustration({ expression = 'idle', className = '', reveal = fal
 }
 
 export function FlyingSky({ variant = 'home', active = true }: {
-  variant?: 'splash' | 'home' | 'session'; active?: boolean
+  variant?: 'splash' | 'home' | 'session' | 'journey'; active?: boolean
 }) {
   if (!active) return null
   const sprites = variant === 'session'
     ? [
       { id: 'b1', kind: 'bird', top: '14%', delay: '0s', dur: '7.8s', size: 20 },
       { id: 'n1', kind: 'note', top: '62%', delay: '-3.6s', dur: '6.8s', size: 15 },
-      { id: 'p1', kind: 'plane', top: '34%', delay: '-2.0s', dur: '7.4s', size: 18 },
+      { id: 'p1', kind: 'plane', top: '34%', delay: '-2.0s', dur: '7.4s', size: 22 },
       { id: 's1', kind: 'spark', top: '76%', delay: '-4.8s', dur: '5.8s', size: 13 },
     ]
-    : variant === 'splash'
+    : variant === 'journey'
       ? [
-        { id: 'b1', kind: 'bird', top: '19%', delay: '0s', dur: '3.6s', size: 24 },
-        { id: 'p1', kind: 'plane', top: '31%', delay: '-1.3s', dur: '3.9s', size: 21 },
-        { id: 's1', kind: 'spark', top: '68%', delay: '-0.8s', dur: '3.2s', size: 15 },
-        { id: 'b2', kind: 'bird', top: '78%', delay: '-2.0s', dur: '4.1s', size: 18 },
+        { id: 'p1', kind: 'plane', top: '18%', delay: '-1.2s', dur: '9.2s', size: 24 },
+        { id: 'b1', kind: 'bird', top: '44%', delay: '-3.8s', dur: '8.6s', size: 19 },
+        { id: 's1', kind: 'spark', top: '26%', delay: '-0.6s', dur: '6.4s', size: 14 },
+        { id: 'n1', kind: 'note', top: '72%', delay: '-4.9s', dur: '8.0s', size: 15 },
+        { id: 's2', kind: 'spark', top: '78%', delay: '-2.4s', dur: '7.2s', size: 11 },
       ]
-      : [
-        { id: 'b1', kind: 'bird', top: '16%', delay: '0s', dur: '10s', size: 18 },
-        { id: 'p1', kind: 'plane', top: '68%', delay: '-4.5s', dur: '11.5s', size: 16 },
-        { id: 's1', kind: 'spark', top: '42%', delay: '-2.7s', dur: '7.8s', size: 12 },
-      ]
+      : variant === 'splash'
+        ? [
+          { id: 'b1', kind: 'bird', top: '19%', delay: '0s', dur: '3.6s', size: 24 },
+          { id: 'p1', kind: 'plane', top: '31%', delay: '-1.3s', dur: '3.9s', size: 25 },
+          { id: 's1', kind: 'spark', top: '68%', delay: '-0.8s', dur: '3.2s', size: 15 },
+          { id: 'b2', kind: 'bird', top: '78%', delay: '-2.0s', dur: '4.1s', size: 18 },
+        ]
+        : [
+          { id: 'b1', kind: 'bird', top: '16%', delay: '0s', dur: '10s', size: 19 },
+          { id: 'p1', kind: 'plane', top: '68%', delay: '-4.5s', dur: '11.5s', size: 20 },
+          { id: 's1', kind: 'spark', top: '42%', delay: '-2.7s', dur: '7.8s', size: 13 },
+        ]
   return <div className={`flying-sky flying-${variant}`} aria-hidden>
     {sprites.map(sprite => (
       <span key={sprite.id} className={`flyer flyer-${sprite.kind}`}
         style={{ top: sprite.top, animationDelay: sprite.delay, animationDuration: sprite.dur, width: sprite.size, height: sprite.size }}>
         {sprite.kind === 'bird' && (
-          <svg viewBox="0 0 28 20" fill="none">
+          <svg className="bird-wings" viewBox="0 0 28 20" fill="none">
             <path d="M2 12c5-8 10-8 12-2 2-6 7-6 12 2" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
         )}
         {sprite.kind === 'plane' && (
-          <svg viewBox="0 0 24 24" fill="none">
-            <path d="M2 12 22 4l-6 16-4-6-10-2Z" fill="currentColor" opacity=".85" />
+          <svg viewBox="0 0 32 24" fill="none">
+            <path className="plane-trail" d="M1 16c4 0 6-2 9-3" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeDasharray="2.5 3.5" opacity=".5" />
+            <path d="M10 12 30 4l-6 16-4-6-10-2Z" fill="currentColor" opacity=".88" />
           </svg>
         )}
         {sprite.kind === 'note' && (
@@ -107,7 +118,7 @@ export function FlyingSky({ variant = 'home', active = true }: {
           </svg>
         )}
         {sprite.kind === 'spark' && (
-          <svg viewBox="0 0 20 20" fill="none">
+          <svg className="spark-spin" viewBox="0 0 20 20" fill="none">
             <path d="M10 1 12.2 7.8 19 10l-6.8 2.2L10 19l-2.2-6.8L1 10l6.8-2.2L10 1Z" fill="currentColor" />
           </svg>
         )}

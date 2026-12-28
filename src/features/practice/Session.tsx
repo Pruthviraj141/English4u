@@ -6,6 +6,7 @@ import { FlyingSky, Illustration, SparkBurst, VoiceWave } from '../../components
 import { Button, IconButton, Sheet, modeInfo, spring } from '../../components/ui'
 import { topics, type LessonItem } from '../../data/content'
 import { align, words } from '../../lib/scoring'
+import { isSentenceLikelyComplete, matchedWordFlags } from '../../lib/speech-endpoint'
 import { beginRecording, cancelPreload, cancelRecording, endRecording, native, preloadNarration, prepareRecording, recordingLevel, say, stopVoice, type Voice } from '../../services/audio'
 import { listen, NoSpeech, RecognitionInterrupted, prepareSpeech, type Capture } from '../../services/speech'
 import { playDing } from '../../services/sfx'
@@ -35,6 +36,7 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
   const [exit, setExit] = useState(false)
   const [remaining, setRemaining] = useState(config.minutes * 60)
   const [wordCount, setWordCount] = useState(0)
+  const [liveSpeech, setLiveSpeech] = useState('')
   const [loadingNarration, setLoadingNarration] = useState(false)
   const [phraseGuides, setPhraseGuides] = useState(false)
   const [nativeOverride, setNativeOverride] = useState(false)
@@ -193,6 +195,7 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
     setPending(null)
     setRemaining(config.minutes * 60)
     setWordCount(0)
+    setLiveSpeech('')
     setError('')
   }
   function recordProgress(results: Attempt[], finished: boolean) {
@@ -388,6 +391,7 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
       controlsRef.current?.style.setProperty('--input-level', v)
     }
     setError('')
+    setLiveSpeech('')
     finishRequested.current = false
     if (!replayOnly) {
       forgetRecording(pendingRef.current)
@@ -431,18 +435,27 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
           throw new NoSpeech()
         }
         const turns = 'wordCount' in turn ? turn.wordCount : 0
-        const limit = shadow ? Math.max(16, Math.min(36, 12 + turns)) : Math.max(1, Math.min(45, secondsLeft()))
+        const limit = shadow ? Math.max(20, Math.min(48, Math.round(14 + turns * 1.4))) : Math.max(1, Math.min(60, secondsLeft()))
         move('preparing')
+        setLiveSpeech('')
         const current = listen(settings.locale, nativeOffline.current === true, limit, () => {
           if (!valid() || finishRequested.current) return
           if (!shadow && turnClock.current === null) turnClock.current = performance.now()
           move('listening')
-        }, meter, shadow ? 900 : 1400, shadow ? 1150 : 2600)
+        }, meter, shadow ? 3200 : 2800, shadow ? 950 : 3400, {
+          targetText: shadow ? turn.text : undefined,
+          onPartial: text => {
+            if (!valid()) return
+            setLiveSpeech(text)
+            if (!shadow) setWordCount(words([promptSpeech.current, text].filter(Boolean).join(' ')).length)
+          },
+        })
         capture.current = current
         try {
           const result = await current.result
           if (!valid()) return
           capture.current = null
+          setLiveSpeech('')
           if (shadow) {
             if (isJourney && !words(result.text).length) throw new NoSpeech()
             move('processing')
@@ -523,6 +536,31 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
   const leave = () => { pause(); setExit(true) }
   const showText = !shadow || config.subtitles
   const phrases = isJourney && shadow ? item.text.split(/(?<=[,;]) +/) : []
+  const liveFlags = shadow && stage === 'listening' && liveSpeech ? matchedWordFlags(item.text, liveSpeech) : null
+  const liveMatched = liveFlags ? liveFlags.filter(Boolean).length : 0
+  const liveComplete = shadow && stage === 'listening' && liveSpeech ? isSentenceLikelyComplete(item.text, liveSpeech) : false
+  const renderLiveText = () => {
+    if (!showText) return 'Listen for the full sentence'
+    if (liveFlags && showText) {
+      let wordIndex = 0
+      const parts = phraseGuides && phrases.length > 1 ? phrases : [item.text]
+      return parts.map((phrase, pIdx) => (
+        <span key={pIdx}>
+          {pIdx > 0 && <span className="journey-phrase-divider" aria-hidden> / </span>}
+          {phrase.split(/(\s+)/).map((chunk, cIdx) => {
+            if (/^\s+$/.test(chunk)) return chunk
+            const tokenCount = words(chunk).length
+            const matched = tokenCount > 0 && liveFlags.slice(wordIndex, wordIndex + tokenCount).some(Boolean)
+            wordIndex += tokenCount
+            return <span key={cIdx} className={`live-word${matched ? ' matched' : ''}`}>{chunk}</span>
+          })}
+        </span>
+      ))
+    }
+    return phraseGuides && phrases.length > 1
+      ? phrases.map((phrase, i) => <span key={i}>{i > 0 && <span className="journey-phrase-divider" aria-hidden> / </span>}{phrase}</span>)
+      : item.text
+  }
   const savingTurn = isJourney && !!pending
   const dot = stage === 'listening' || (along && stage === 'playing')
 
@@ -544,9 +582,7 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
             transition={{ type: 'spring', stiffness: 360, damping: 28 }}>
             <FlyingSky variant="session" active={stage === 'playing' || stage === 'listening' || stage === 'review'} />
             <p>{shadow ? along ? 'Speak just behind the narrator' : 'Listen, then say it back' : config.mode === 'interview' ? 'Interview question' : 'Your speaking prompt'}</p>
-            <h1>{!showText ? 'Listen for the full sentence' : phraseGuides && phrases.length > 1
-              ? phrases.map((phrase, i) => <span key={i}>{i > 0 && <span className="journey-phrase-divider" aria-hidden> / </span>}{phrase}</span>)
-              : item.text}</h1>
+            <h1>{renderLiveText()}</h1>
             {'hint' in item && <details><summary><Lightbulb size={16} aria-hidden /> Speaking hints</summary><p>{item.hint}</p></details>}
           </m.div>
         </AnimatePresence>
@@ -598,7 +634,7 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
         </div>
         <VoiceWave mode={stage === 'listening' ? 'listening' : stage === 'playing' ? 'playing' : 'idle'} />
         <p className="listen-state" role="status">{dot && <i aria-hidden />}{along && stage === 'playing' ? 'Speak along' : cloud && stage === 'listening' ? 'Recording for cloud transcription' : loadingNarration ? 'Getting audio ready…' : stageCopy[stage]}</p>
-        <p className="supporting control-note" role={error ? 'status' : undefined}>{error || (!native ? 'Open the Android app to practise aloud.' : along ? 'Headphones recommended' : cloud && stage === 'listening' ? 'Record for at least 10 seconds, then finish.' : wordCount ? `${wordCount} recognised words` : '')}</p>
+        <p className="supporting control-note" role={error ? 'status' : undefined}>{error || (!native ? 'Open the Android app to practise aloud.' : along ? 'Headphones recommended' : cloud && stage === 'listening' ? 'Record for at least 10 seconds, then finish.' : shadow && stage === 'listening' && liveFlags ? (liveComplete ? 'Got the full sentence…' : `${liveMatched}/${liveFlags.length} words heard`) : wordCount ? `${wordCount} recognised words` : '')}</p>
       </div>
       <div className="session-actions">
         {shadow && !along && config.replay !== false && <Button className="secondary" disabled={!native || stage === 'countdown' || savingTurn}

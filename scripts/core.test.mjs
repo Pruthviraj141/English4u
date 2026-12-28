@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { align, words } from '../src/lib/scoring.ts'
+import { combineTranscript, endpointSilenceMs, isSentenceLikelyComplete, matchedWordFlags } from '../src/lib/speech-endpoint.ts'
 import { nextStage } from '../src/features/practice/state.ts'
 
 const data = name => JSON.parse(readFileSync(new URL(`../src/data/${name}.json`, import.meta.url)))
@@ -128,4 +129,26 @@ test('Fluency Journey contains its complete authored curriculum and valid metada
       assert.ok(used.has(`${time}_${aspect}`), `${time}_${aspect}`)
     }
   }
+})
+
+test('sentence-aware speech endpointing prevents premature mid-sentence cutoff', () => {
+  const target = 'I really enjoy walking in the park after work every evening.'
+  // Mid-sentence pause should NOT be treated as complete and keeps a generous window.
+  assert.equal(isSentenceLikelyComplete(target, 'I really enjoy'), false)
+  assert.equal(endpointSilenceMs(true, 3, false), 3200)
+  assert.equal(endpointSilenceMs(true, 1, false), 3600)
+  // Full sentence or reaching the final word with high coverage finishes promptly.
+  assert.equal(isSentenceLikelyComplete(target, 'I really enjoy walking in the park after work every evening'), true)
+  assert.equal(isSentenceLikelyComplete(target, 'I really enjoy walking in park after work every evening'), true)
+  assert.equal(endpointSilenceMs(true, 11, true), 950)
+  // Short sentences require full completion.
+  assert.equal(isSentenceLikelyComplete('Good morning.', 'Good'), false)
+  assert.equal(isSentenceLikelyComplete('Good morning.', 'Good morning'), true)
+  // Free speaking stays generous during thinking pauses.
+  assert.equal(endpointSilenceMs(false, 8, false), 3400)
+  // Segmented transcripts combine cleanly without losing earlier words.
+  assert.deepEqual(combineTranscript('I went home', ['and made tea']), { accumulated: 'I went home', text: 'I went home and made tea' })
+  assert.deepEqual(combineTranscript('I went home', undefined), { accumulated: 'I went home', text: 'I went home' })
+  assert.deepEqual(combineTranscript('I went home', ['ignored'], 'I went home and cooked dinner'), { accumulated: 'I went home and cooked dinner', text: 'I went home and cooked dinner' })
+  assert.deepEqual(matchedWordFlags('I like warm tea', 'i like tea'), [true, true, false, true])
 })

@@ -1,5 +1,7 @@
 import { SpeechRecognition } from '@capgo/capacitor-speech-recognition'
 import { registerPlugin, type PluginListenerHandle } from '@capacitor/core'
+import { words } from '../lib/scoring'
+import { combineTranscript, endpointSilenceMs, isSentenceLikelyComplete } from '../lib/speech-endpoint'
 import { native } from './audio'
 
 const InstalledSpeech = registerPlugin<{ languages(options: { locale: string }): Promise<{ languages: string[] }> }>('InstalledSpeech')
@@ -36,6 +38,10 @@ export interface Capture {
   finish: () => void
   cancel: () => Promise<void>
 }
+export interface ListenOptions {
+  targetText?: string
+  onPartial?: (text: string) => void
+}
 export class NoSpeech extends Error {
   constructor() { super('No speech was recognised.') }
 }
@@ -43,6 +49,10 @@ export class NoSpeech extends Error {
 export class RecognitionInterrupted extends Error {}
 
 let recognizerBlocked = false
+
+// Hysteresis thresholds on Capgo's 0..1 normalized rmsdB scale (maps -2..10 dB).
+const VOICE_ON_LEVEL = 0.18
+const VOICE_HOLD_LEVEL = 0.12
 
 export function listen(
   locale: string,
@@ -52,8 +62,11 @@ export function listen(
   meter: (level: number) => void,
   endpointing = 0,
   autoStopMs = 0,
+  options: ListenOptions = {},
 ): Capture {
   const handles: PluginListenerHandle[] = []
+  const targetText = options.targetText?.trim() ?? ''
+  const hasTarget = targetText.length > 0
   let cancelled = false
   let startRequested = false
   let settled = false
@@ -61,8 +74,13 @@ export function listen(
   let voicedMs = 0
   let lastLevelAt = 0
   let lastWasVoiced = false
-  let lastVoicedAt = 0
+  let lastActivityAt = 0
+  let accumulated = ''
+  let latestTranscript = ''
+  let lastErrorCode = ''
+  let lastErrorMessage = ''
   let silenceTimer: ReturnType<typeof setTimeout> | undefined
+  let finishDelayTimer: ReturnType<typeof setTimeout> | undefined
   let timer: ReturnType<typeof setTimeout>
   let stopDeadline: ReturnType<typeof setTimeout>
   let terminated!: () => void
@@ -70,6 +88,35 @@ export function listen(
   let resolve!: (data: { text: string; seconds: number }) => void
   let reject!: (error: Error) => void
   const result = new Promise<{ text: string; seconds: number }>((ok, fail) => { resolve = ok; reject = fail })
+
+  function currentSilenceBudget() {
+    if (autoStopMs <= 0) return 0
+    const spokenCount = latestTranscript ? words(latestTranscript).length : 0
+    const complete = hasTarget && isSentenceLikelyComplete(targetText, latestTranscript)
+    const smart = endpointSilenceMs(hasTarget, spokenCount, complete)
+    // Allow explicit callers to specify a lower timeout only when the sentence is already complete.
+    return complete ? Math.min(smart, Math.max(900, autoStopMs)) : Math.max(smart, autoStopMs)
+  }
+
+  function scheduleSilenceCheck() {
+    clearTimeout(silenceTimer)
+    silenceTimer = undefined
+    if (settled || cancelled || stopDeadline !== undefined || autoStopMs <= 0) return
+    const hasSpoken = voicedMs >= 200 || latestTranscript.length > 0
+    if (!hasSpoken || lastActivityAt <= 0) return
+    const budget = currentSilenceBudget()
+    if (budget <= 0) return
+    const elapsed = performance.now() - lastActivityAt
+    const remaining = Math.max(90, budget - elapsed)
+    silenceTimer = setTimeout(() => {
+      silenceTimer = undefined
+      if (settled || cancelled || stopDeadline !== undefined) return
+      const currentBudget = currentSilenceBudget()
+      const sinceActivity = performance.now() - lastActivityAt
+      if (sinceActivity >= currentBudget - 60) finish()
+      else scheduleSilenceCheck()
+    }, remaining)
+  }
 
   async function waitForRelease() {
     if (!startRequested || sessionId === undefined) return
@@ -92,6 +139,7 @@ export function listen(
     clearTimeout(timer)
     clearTimeout(stopDeadline)
     clearTimeout(silenceTimer)
+    clearTimeout(finishDelayTimer)
     try {
       await waitForRelease()
     } catch (failure) {
@@ -120,11 +168,35 @@ export function listen(
     clearTimeout(timer)
     clearTimeout(silenceTimer)
     stopDeadline = setTimeout(() => {
-      void abort(new Error('The speech service stopped responding. Try again.'))
+      const text = latestTranscript.trim()
+      if (text && !cancelled) void settle({ text, seconds: voicedMs / 1000 })
+      else void abort(new Error('The speech service stopped responding. Try again.'))
     }, 4500)
     void SpeechRecognition.stop().catch(() => {
-      void abort(new Error('The speech service was interrupted. Try again.'))
+      const text = latestTranscript.trim()
+      if (text && !cancelled) void settle({ text, seconds: voicedMs / 1000 })
+      else void abort(new Error('The speech service was interrupted. Try again.'))
     })
+  }
+
+  function finalizeFromPartial() {
+    if (settled || cancelled) return
+    clearTimeout(finishDelayTimer)
+    finishDelayTimer = setTimeout(() => {
+      if (settled || cancelled) return
+      const text = latestTranscript.trim()
+      if (text) {
+        void settle({ text, seconds: voicedMs / 1000 })
+        return
+      }
+      const message = `${lastErrorCode} ${lastErrorMessage}`.trim()
+      const failure = !message || /no match|speech timeout|no speech|ERROR_NO_MATCH|ERROR_SPEECH_TIMEOUT|CLIENT/i.test(message)
+        ? new NoSpeech()
+        : !recognizerBlocked && /busy|server disconnected|service disconnected|RECOGNIZER_BUSY/i.test(message)
+          ? new RecognitionInterrupted('Android speech recognition was interrupted. Try again.')
+          : new Error(recognizerBlocked ? message : 'The speech service could not finish. Check the language and microphone, then try again.')
+      void settle(undefined, failure)
+    }, 60)
   }
 
   const add = async (registration: Promise<PluginListenerHandle>) => {
@@ -132,6 +204,7 @@ export function listen(
     if (settled) await handle.remove()
     else handles.push(handle)
   }
+
   void (async () => {
     try {
       if (recognizerBlocked) throw new Error('Reopen English4u to release the microphone before trying again.')
@@ -141,31 +214,54 @@ export function listen(
             sessionId = event.sessionId
           }
           if (sessionId === undefined || event.sessionId !== sessionId) return
-          if (event.state === 'stopped') terminated()
+          if (event.state === 'stopped') {
+            if (event.errorCode) lastErrorCode = event.errorCode
+            terminated()
+            finalizeFromPartial()
+          }
           if (event.state === 'started' && !cancelled && stopDeadline === undefined) {
             clearTimeout(timer)
             timer = setTimeout(finish, seconds * 1000)
             ready()
           }
         })),
+        add(SpeechRecognition.addListener('partialResults', event => {
+          if (settled || cancelled || !startRequested || event.forced) return
+          const next = combineTranscript(
+            event.accumulated ?? accumulated,
+            event.matches,
+            event.accumulatedText,
+          )
+          if (event.accumulated !== undefined || event.accumulatedText !== undefined) {
+            accumulated = next.accumulated
+          }
+          if (next.text && next.text !== latestTranscript) {
+            latestTranscript = next.text
+            lastActivityAt = performance.now()
+            options.onPartial?.(latestTranscript)
+            scheduleSilenceCheck()
+          }
+        })),
+        add(SpeechRecognition.addListener('error', event => {
+          if (settled || cancelled) return
+          if (sessionId !== undefined && event.sessionId !== undefined && event.sessionId !== sessionId) return
+          lastErrorCode = event.code ?? ''
+          lastErrorMessage = event.message ?? ''
+        })),
         add(SpeechRecognition.addListener('audioLevel', ({ level }) => {
           if (settled || cancelled || sessionId === undefined) return
           const now = performance.now()
-          const voiced = level >= .3
+          const threshold = lastWasVoiced ? VOICE_HOLD_LEVEL : VOICE_ON_LEVEL
+          const voiced = level >= threshold
           if (lastWasVoiced && lastLevelAt) voicedMs += Math.min(180, now - lastLevelAt)
           lastWasVoiced = voiced
           lastLevelAt = now
           if (voiced) {
-            lastVoicedAt = now
+            lastActivityAt = now
             clearTimeout(silenceTimer)
             silenceTimer = undefined
-          } else if (autoStopMs > 0 && voicedMs >= 260 && lastVoicedAt > 0 && stopDeadline === undefined && !silenceTimer) {
-            // Safety net for Android ROMs/engines that ignore EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS.
-            const remaining = Math.max(80, autoStopMs - (now - lastVoicedAt))
-            silenceTimer = setTimeout(() => {
-              silenceTimer = undefined
-              if (!settled && !cancelled && performance.now() - lastVoicedAt >= autoStopMs - 60) finish()
-            }, remaining)
+          } else {
+            scheduleSilenceCheck()
           }
           meter(level)
         })),
@@ -173,16 +269,24 @@ export function listen(
       if (settled || cancelled) return
       startRequested = true
       timer = setTimeout(() => void abort(new Error('The microphone did not start. Try again.')), 12000)
-      const { matches } = await SpeechRecognition.start({
-        language: locale, maxResults: 1, popup: false, partialResults: false, allowForSilence: endpointing,
+      const silenceMs = endpointing > 0 ? Math.max(endpointing, hasTarget ? 3200 : 2800) : 0
+      const keepListeningMs = Math.max(8000, Math.round(seconds * 1000))
+      await SpeechRecognition.start({
+        language: locale,
+        maxResults: 1,
+        popup: false,
+        partialResults: true,
+        allowForSilence: silenceMs,
+        keepListeningMs,
         useOnDeviceRecognition: offline,
       })
-      if (cancelled) return
-      const text = matches?.[0]?.trim()
-      if (!text) await settle(undefined, new NoSpeech())
-      else await settle({ text, seconds: voicedMs / 1000 })
     } catch (error) {
       if (cancelled) return
+      const text = latestTranscript.trim()
+      if (text) {
+        await settle({ text, seconds: voicedMs / 1000 })
+        return
+      }
       const message = error instanceof Error ? error.message : String(error)
       const failure = /no match|speech timeout|no speech|ERROR_NO_MATCH|ERROR_SPEECH_TIMEOUT/i.test(message)
         ? new NoSpeech()
