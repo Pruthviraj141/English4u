@@ -572,7 +572,7 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
           onClick={() => { pause(); void run(item, !config.auto) }}><Volume2 size={18} aria-hidden /> Replay</Button>}
         {along && <span className="headphone-note"><Headphones size={20} aria-hidden /> Speak along</span>}
         <Button className="secondary" onClick={() => stage === 'paused' ? resume() : busy || stage === 'review' ? pause() : void run(item)}>
-          {stage === 'paused' ? <Play size={16} aria-hidden /> : <Pause size={16} aria-hidden />}{stage === 'paused' ? 'Resume' : busy || stage === 'review' ? 'Pause' : 'Start'}
+          {busy || stage === 'review' ? <Pause size={16} aria-hidden /> : <Play size={16} aria-hidden />}{stage === 'paused' ? 'Resume' : busy || stage === 'review' ? 'Pause' : 'Start'}
         </Button>
         <Button className="secondary" onClick={() => {
           forgetRecording(pendingRef.current)

@@ -6,9 +6,10 @@ const output = 'test-results/mobile'
 await mkdir(output, { recursive: true })
 try {
   for (const width of [360, 390]) {
+    const dark = width === 390
     const page = await browser.newPage({
       viewport: { width, height: 820 }, isMobile: true, hasTouch: true,
-      colorScheme: width === 390 ? 'dark' : 'light', reducedMotion: 'reduce',
+      colorScheme: dark ? 'dark' : 'light', reducedMotion: 'reduce',
     })
     async function shot(name) {
       await page.evaluate(() => document.fonts.ready)
@@ -18,14 +19,26 @@ try {
     await expect.poll(async () => {
       try { return (await page.goto('http://127.0.0.1:4173/'))?.status() } catch { return 0 }
     }).toBe(200)
+    await expect(page.getByText('Pruthvi141')).toBeVisible()
+    if (!dark) await shot('splash')
     await page.getByRole('textbox', { name: 'Your name' }).fill('Learner')
     await page.getByRole('button', { name: 'Continue', exact: true }).click()
     await expect(page.getByRole('heading', { name: /Good (morning|afternoon|evening), Learner/ })).toBeVisible()
-    await shot('home')
     const nav = page.getByRole('navigation', { name: 'Main navigation' })
+    if (dark) {
+      await nav.getByRole('button', { name: 'Settings', exact: true }).click()
+      await page.getByLabel('Theme').selectOption('dark')
+      await expect.poll(() => page.evaluate(() => document.documentElement.dataset.theme)).toBe('dark')
+      await nav.getByRole('button', { name: 'Home', exact: true }).click()
+    }
+    await shot('home')
     await nav.getByRole('button', { name: 'Practice', exact: true }).click()
     await expect(page.getByRole('heading', { name: 'Practice', exact: true })).toBeVisible()
     await shot('practice')
+    await nav.getByRole('button', { name: 'Progress', exact: true }).click()
+    await expect(page.getByRole('heading', { name: 'Progress', exact: true })).toBeVisible()
+    await shot('progress')
+    await nav.getByRole('button', { name: 'Practice', exact: true }).click()
     await page.locator('.practice-shadowing').click()
     await page.getByRole('button', { name: 'Start shadowing' }).click()
     await expect(page.getByText('Open the Android app to use narration and the microphone.')).toBeVisible()
