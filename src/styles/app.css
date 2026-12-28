@@ -2484,9 +2484,8 @@ main {
 }
 
 .live-word {
-  transition: color .18s ease, background-color .18s ease;
+  transition: color .09s ease, background-color .09s ease;
   border-radius: 5px;
-  padding-inline: 1px;
 }
 
 .live-word.matched {

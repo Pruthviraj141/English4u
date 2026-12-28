@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { align, words } from '../src/lib/scoring.ts'
-import { NO_SPEECH_TIMEOUT_MS, adaptiveVoiceThresholds, combineTranscript, endpointSilenceMs, fuzzyTokenMatch, isSentenceLikelyComplete, matchedWordFlags, resolveSpeechMode, sentenceProgress } from '../src/lib/speech-endpoint.ts'
+import { NO_SPEECH_TIMEOUT_MS, adaptiveVoiceThresholds, combineTranscript, endpointSilenceMs, fuzzyTokenMatch, isSentenceLikelyComplete, matchedWordFlags, resolveSpeechMode, sentenceProgress, shouldContinueShadowing, joinSpeechTurns } from '../src/lib/speech-endpoint.ts'
 import { nextStage } from '../src/features/practice/state.ts'
 
 const data = name => JSON.parse(readFileSync(new URL(`../src/data/${name}.json`, import.meta.url)))
@@ -133,18 +133,25 @@ test('Fluency Journey contains its complete authored curriculum and valid metada
 
 test('sentence-aware speech endpointing prevents premature mid-sentence cutoff', () => {
   const target = 'I really enjoy walking in the park after work every evening.'
-  assert.equal(NO_SPEECH_TIMEOUT_MS, 5000)
+  assert.equal(NO_SPEECH_TIMEOUT_MS, 6500)
   // Mid-sentence pause keeps comfortable human breathing room.
   assert.equal(isSentenceLikelyComplete(target, 'I really enjoy'), false)
-  assert.equal(endpointSilenceMs(true, 3, false, 0.3), 2600)
-  assert.equal(endpointSilenceMs(true, 1, false, 0.1), 3200)
-  assert.equal(endpointSilenceMs(true, 6, false, 0.55), 2200)
-  assert.equal(endpointSilenceMs(true, 9, false, 0.8), 1100)
-  // Completed sentence still gets a human tail buffer (750ms) so the last word is never clipped.
+  assert.equal(endpointSilenceMs(true, 3, false, 0.3), 3200)
+  assert.equal(endpointSilenceMs(true, 1, false, 0.1), 3600)
+  assert.equal(endpointSilenceMs(true, 6, false, 0.55), 3200)
+  assert.equal(endpointSilenceMs(true, 9, false, 0.8), 2700)
+  // A complete tail waits briefly. Near-complete partial results keep listening.
   assert.equal(sentenceProgress(target, 'I really enjoy walking in the park after work every evening').isInstantDone, true)
   assert.equal(sentenceProgress(target, 'I really enjoy walking in park after work every evenin').isInstantDone, true)
   assert.equal(isSentenceLikelyComplete(target, 'I really enjoy walking in park after work every evening'), true)
-  assert.equal(endpointSilenceMs(true, 11, true, 1), 750)
+  assert.equal(endpointSilenceMs(true, 11, true, 1), 1050)
+  assert.equal(endpointSilenceMs(true, 10, true, .86), 1500)
+  assert.equal(isSentenceLikelyComplete(target, 'I really enjoy walking in the park after work every'), false)
+  assert.equal(isSentenceLikelyComplete('The report is on the desk near my other desk.', 'The report is on the desk'), false)
+  assert.equal(shouldContinueShadowing(target, 'I really enjoy walking in the park'), true)
+  assert.equal(shouldContinueShadowing(target, 'I really enjoy walking in the park after work every evening'), false)
+  assert.equal(joinSpeechTurns('I will send', 'the file after lunch.'), 'I will send the file after lunch.')
+  assert.equal(joinSpeechTurns('I will send', 'I will send the file shortly.'), 'I will send the file shortly.')
   // Fuzzy token matching handles minor Android recognition differences.
   assert.equal(fuzzyTokenMatch('evening', 'evenin'), true)
   assert.equal(fuzzyTokenMatch('walked', 'walk'), true)
@@ -165,6 +172,9 @@ test('sentence-aware speech endpointing prevents premature mid-sentence cutoff',
   assert.deepEqual(combineTranscript('I went home', undefined), { accumulated: 'I went home', text: 'I went home' })
   assert.deepEqual(combineTranscript('I went home', ['ignored'], 'I went home and cooked dinner'), { accumulated: 'I went home and cooked dinner', text: 'I went home and cooked dinner' })
   assert.deepEqual(matchedWordFlags('I like warm tea', 'i like tea'), [true, true, false, true])
+  assert.deepEqual(matchedWordFlags("I've got two files", 'I have got 2 files'), [true, true, true, true])
+  assert.deepEqual(matchedWordFlags("We would take the metro", "we'd take the metro"), [true, true, true, true, true])
+  assert.deepEqual(matchedWordFlags('Please send the correct form', 'please send the form'), [true, true, true, false, true])
 })
 
 test('resolveSpeechMode preserves offline en-IN and falls back gracefully on other devices', () => {

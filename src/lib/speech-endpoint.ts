@@ -90,110 +90,119 @@ export function fuzzyTokenMatch(expected: string, actual: string): boolean {
   return false
 }
 
-/**
- * Fast forward alignment returning which target words have been spoken so far.
- * Uses fuzzy matching and a generous lookahead so minor Android recognition quirks
- * never freeze the green highlight mid-sentence.
- */
-export function matchedWordFlags(target: string, spoken: string): boolean[] {
-  const expected = words(target)
-  const actual = words(spoken)
+const expansions: Record<string, string[]> = {
+  "i'm": ['i am'], "you're": ['you are'], "we're": ['we are'], "they're": ['they are'],
+  "i've": ['i have'], "you've": ['you have'], "we've": ['we have'], "they've": ['they have'],
+  "i'll": ['i will'], "you'll": ['you will'], "we'll": ['we will'], "they'll": ['they will'],
+  "i'd": ['i would', 'i had'], "you'd": ['you would', 'you had'], "we'd": ['we would', 'we had'],
+  "they'd": ['they would', 'they had'], "he'd": ['he would', 'he had'], "she'd": ['she would', 'she had'],
+  "it's": ['it is', 'it has'], "that's": ['that is', 'that has'], "there's": ['there is', 'there has'],
+  "isn't": ['is not'], "aren't": ['are not'], "wasn't": ['was not'], "weren't": ['were not'],
+  "don't": ['do not'], "doesn't": ['does not'], "didn't": ['did not'],
+  "can't": ['can not'], cannot: ['can not'], "won't": ['will not'],
+  "wouldn't": ['would not'], "couldn't": ['could not'], "shouldn't": ['should not'],
+  "haven't": ['have not'], "hasn't": ['has not'], "hadn't": ['had not'],
+}
+const numberWords = 'zero one two three four five six seven eight nine ten eleven twelve'.split(' ')
+const canonical = (token: string) => numberWords[Number(token)] ?? token
+
+// Align ordered words. Exact matches and equivalent contractions outrank fuzzy matches farther along.
+function alignLive(expected: string[], heard: string[]) {
   const flags = new Array<boolean>(expected.length).fill(false)
-  if (!expected.length || !actual.length) return flags
-  let cursor = 0
-  for (const token of actual) {
-    const limit = Math.min(expected.length, cursor + 6)
-    for (let i = cursor; i < limit; i++) {
-      if (fuzzyTokenMatch(expected[i], token)) {
-        flags[i] = true
-        cursor = i + 1
-        break
+  const width = heard.length + 1
+  const scores = new Int32Array((expected.length + 1) * width)
+  const moves = new Uint8Array(scores.length)
+  for (let i = expected.length - 1; i >= 0; i--) {
+    for (let j = heard.length - 1; j >= 0; j--) {
+      const position = i * width + j
+      const target = expected[i]
+      const actual = heard[j]
+      let score = scores[position + 1]
+      let move = 1
+      if (scores[position + width] > score) {
+        score = scores[position + width]
+        move = 2
       }
+      const exact = canonical(target) === canonical(actual)
+      const equivalent = expansions[target]?.some(phrase => expansions[actual]?.includes(phrase))
+      const weight = exact || equivalent ? 4 : fuzzyTokenMatch(target, actual) ? 1 : 0
+      const single = scores[position + width + 1] + weight
+      if (weight && single >= score) { score = single; move = 3 }
+      if (expansions[target]?.includes(`${actual} ${heard[j + 1] ?? ''}`)) {
+        const expansion = scores[position + width + 2] + 6
+        if (expansion >= score) { score = expansion; move = 4 }
+      }
+      if (expansions[actual]?.includes(`${target} ${expected[i + 1] ?? ''}`)) {
+        const contraction = scores[position + width * 2 + 1] + 8
+        if (contraction >= score) { score = contraction; move = 5 }
+      }
+      scores[position] = score
+      moves[position] = move
     }
   }
-  return flags
+  let tailIndex = -1
+  for (let i = 0, j = 0; i < expected.length && j < heard.length;) {
+    const move = moves[i * width + j]
+    if (move === 1) { j++; continue }
+    if (move === 2) { i++; continue }
+    flags[i++] = true
+    if (move === 5) flags[i++] = true
+    j += move === 4 ? 2 : 1
+    if (i === expected.length) tailIndex = j - 1
+  }
+  return { flags, tailIndex }
 }
 
-export interface SentenceProgress {
-  matched: number
-  total: number
-  spoken: number
-  ratio: number
-  reachedEnd: boolean
-  isComplete: boolean
-  isInstantDone: boolean
+export function matchedWordFlags(target: string, spoken: string): boolean[] {
+  return alignLive(words(target), words(spoken)).flags
 }
 
-/**
- * Summarizes live progress against a target sentence for Duolingo-speed completion.
- */
-export function sentenceProgress(target: string, spoken: string): SentenceProgress {
+export function sentenceProgress(target: string, spoken: string) {
   const expected = words(target)
   const actual = words(spoken)
+  const { flags, tailIndex } = alignLive(expected, actual)
   const total = expected.length
-  if (!total || !actual.length) {
-    return { matched: 0, total, spoken: actual.length, ratio: 0, reachedEnd: false, isComplete: false, isInstantDone: false }
-  }
-  const flags = matchedWordFlags(target, spoken)
   const matched = flags.filter(Boolean).length
-  const ratio = matched / total
-  const lastTarget = expected[total - 1]
-  const lastTwoTargets = expected.slice(Math.max(0, total - 2))
-  const tail = actual.slice(-3)
-  const reachedEnd =
-    flags[total - 1] ||
-    tail.some(token => fuzzyTokenMatch(lastTarget, token)) ||
-    (total >= 5 && flags[total - 2] && tail.some(token => lastTwoTargets.some(t => fuzzyTokenMatch(t, token))))
-
-  if (total <= 3) {
-    const done = matched >= total || (reachedEnd && matched >= total - 1 && actual.length >= total)
-    return { matched, total, spoken: actual.length, ratio, reachedEnd, isComplete: done, isInstantDone: matched >= total }
-  }
-  const isInstantDone =
-    (reachedEnd && ratio >= 0.85) ||
-    ratio >= 0.94 ||
-    (actual.length >= total && ratio >= 0.72)
-  const isComplete =
-    isInstantDone ||
-    (reachedEnd && ratio >= 0.68) ||
-    ratio >= 0.84 ||
-    actual.length >= total + 1
-  return { matched, total, spoken: actual.length, ratio, reachedEnd, isComplete, isInstantDone }
+  const ratio = total ? matched / total : 0
+  const reachedEnd = tailIndex >= 0 && tailIndex >= actual.length - 2
+  const isComplete = reachedEnd && (total <= 3 ? matched === total : ratio >= .76)
+  return { flags, matched, total, spoken: actual.length, ratio, reachedEnd, isComplete,
+    isInstantDone: isComplete && ratio >= .87 }
 }
 
-/**
- * Returns true when the spoken partial/final transcript appears to have reached
- * the end of the target sentence.
- */
 export function isSentenceLikelyComplete(target: string, spoken: string): boolean {
   return sentenceProgress(target, spoken).isComplete
 }
 
-export const NO_SPEECH_TIMEOUT_MS = 5000
+export const NO_SPEECH_TIMEOUT_MS = 6500
+export const SHADOW_NATIVE_SILENCE_MS = 3500
 
-/**
- * Human-paced silence duration (ms) before closing the microphone.
- * Leaves comfortable breathing room so neither the first nor last word is clipped.
- */
-export function endpointSilenceMs(
-  hasTarget: boolean,
-  spokenWordCount: number,
-  complete: boolean,
-  ratio = complete ? 1 : 0,
-): number {
+// Keep thinking pauses open. Shorten the wait only when the final word is aligned.
+export function endpointSilenceMs(hasTarget: boolean, spokenWordCount: number, complete: boolean, ratio = complete ? 1 : 0): number {
   if (!hasTarget) return 3200
-  if (complete) return 750
-  if (ratio >= 0.78) return 1100
-  if (spokenWordCount < 2) return 3200
-  if (ratio >= 0.45) return 2200
-  return 2600
+  if (complete) return ratio >= .94 ? 1050 : 1500
+  if (spokenWordCount < 2) return 3600
+  return ratio >= .78 ? 2700 : 3200
 }
 
-/**
- * Adaptive hysteresis thresholds computed from the room's ambient noise floor
- * (Capgo's 0..1 normalized rmsdB scale) so soft first words are captured while
- * background hiss or fans never hold the microphone open indefinitely.
- */
+// Native engines can stop mid-sentence even when a longer pause was requested.
+export function shouldContinueShadowing(target: string, transcript: string) {
+  const progress = sentenceProgress(target, transcript)
+  const lastMatch = progress.flags.lastIndexOf(true)
+  return progress.matched >= 2 && progress.ratio >= .2 && progress.total - lastMatch > 2
+}
+
+export function joinSpeechTurns(first: string, next: string) {
+  const opening = words(first)
+  if (opening.length >= 3) {
+    const continuation = words(next)
+    if (continuation.length >= opening.length + 2 && opening.every((word, index) => continuation[index] === word)) {
+      return next.trim()
+    }
+  }
+  return [first.trim(), next.trim()].filter(Boolean).join(' ')
+}
+
 export function adaptiveVoiceThresholds(noiseFloor: number): { on: number; hold: number } {
   const clamped = Math.max(0.04, Math.min(0.35, noiseFloor))
   return {

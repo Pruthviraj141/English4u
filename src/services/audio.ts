@@ -172,7 +172,7 @@ export async function say(text: string, voices: Voice[], key: string, rate: numb
           if (clips.length) {
             for (const audio of clips) {
               const source = URL.createObjectURL(audio)
-              try { await playClip(source, speed, signal) } finally { URL.revokeObjectURL(source) }
+              try { await playClip(source, speed, signal, options.onPlayback) } finally { URL.revokeObjectURL(source) }
             }
             return
           }
