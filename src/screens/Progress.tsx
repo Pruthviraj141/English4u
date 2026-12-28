@@ -20,7 +20,7 @@ export function Progress({ entries, onPractice }: { entries: Aggregate[]; onPrac
     <Heading title="Progress" subtitle="Every time you speak, it adds up." />
     <section className="progress-summary" aria-label="Practice totals">
       <div><small>Total speaking</small><strong>{timeLabel(total)}</strong></div>
-      <div><small>Sessions</small><strong>{entries.length}</strong></div>
+      <div><small>Completed sessions</small><strong>{entries.filter(entry => entry.finished ?? entry.completed === entry.planned).length}</strong></div>
       <div><small>Day streak</small><strong>{streak(entries)}</strong></div>
     </section>
     {!entries.length && <section className="empty card">

@@ -34,6 +34,7 @@ export interface Aggregate {
   seconds: number
   completed: number
   planned: number
+  finished?: boolean
   score?: number
 }
 export const defaults: Settings = {

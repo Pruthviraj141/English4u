@@ -131,7 +131,7 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
     if (practiced.length) {
       const scores = practiced.flatMap(result => result.evaluated ? [result.evaluated.score] : [])
       onComplete({
-        id, mode: config.mode, date: dayKey(), planned: items.length, completed: practiced.length,
+        id, mode: config.mode, date: dayKey(), planned: items.length, completed: practiced.length, finished: practiced.length === items.length,
         seconds: practiced.reduce((sum, result) => sum + result.seconds, 0),
         ...(scores.length ? { score: Math.round(scores.reduce((sum, value) => sum + value, 0) / scores.length) } : {}),
       })
