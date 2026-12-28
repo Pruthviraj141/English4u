@@ -1,13 +1,16 @@
 import { ArrowRight, ArrowUpRight, Clock3, Flame, Play, Target } from 'lucide-react'
+import { Fragment } from 'react'
 import { m } from 'motion/react'
 import { Button, ModeIcon, modeInfo, spring } from '../components/ui'
 import { topics, type Mode } from '../data/content'
 import { activityByDay, dayKey, streak, timeLabel, type Aggregate, type Settings } from '../services/storage'
+import { JourneyCard } from '../features/journey/Journey'
+import type { JourneyProgress } from '../features/journey/progress'
 import { FlyingSky, Illustration } from '../components/Illustration'
 
 export const modes = ['shadowing', 'free', 'interview'] as const
-export function Home({ settings, entries, resume, onResume, onStart, onChange, onMode }: {
-  settings: Settings; entries: Aggregate[]; resume: boolean; onResume: () => void; onStart: () => void; onChange: () => void; onMode: (mode: Mode, topic?: string) => void
+export function Home({ settings, entries, resume, onResume, onStart, onChange, onMode, journey, onJourney }: {
+  settings: Settings; entries: Aggregate[]; resume: boolean; onResume: () => void; onStart: () => void; onChange: () => void; onMode: (mode: Mode, topic?: string) => void; journey: JourneyProgress; onJourney: () => void
 }) {
   const seconds = activityByDay(entries)[dayKey()]?.seconds ?? 0
   const goal = settings.goal * 60
@@ -44,10 +47,13 @@ export function Home({ settings, entries, resume, onResume, onStart, onChange, o
     </section>
     <section className="section">
       <h2>Find your practice</h2>
-      <div className="mode-list">{modes.map(mode => <button key={mode} className={`mode-row ${mode}`} onClick={() => onMode(mode)}>
-        <ModeIcon mode={mode} /><span><strong>{modeInfo[mode].title}</strong><small>{modeInfo[mode].note}</small></span>
-        <ArrowUpRight size={19} aria-hidden />
-      </button>)}</div>
+      <div className="mode-list">{modes.map(mode => <Fragment key={mode}>
+        <button className={`mode-row ${mode}`} onClick={() => onMode(mode)}>
+          <ModeIcon mode={mode} /><span><strong>{modeInfo[mode].title}</strong><small>{modeInfo[mode].note}</small></span>
+          <ArrowUpRight size={19} aria-hidden />
+        </button>
+        {mode === 'shadowing' && <JourneyCard progress={journey} onOpen={onJourney} />}
+      </Fragment>)}</div>
     </section>
     {interests.length > 0 && <section className="section">
       <h2>Topics for you</h2>

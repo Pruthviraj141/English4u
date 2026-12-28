@@ -119,7 +119,7 @@ export function Settings({ settings, onChange, onClear, voices, onBackDialog }: 
     </section>
     <p className="supporting developer-credit">{developerCredit}</p>
     {confirm && <Sheet title="Clear local progress?" onClose={() => setConfirm(false)}>
-      <p className="sheet-note">This resets your speaking time, session history and streak on this device.</p>
+      <p className="sheet-note">This resets your Journey completion, speaking time, session history and streak on this device.</p>
       <div className="dialog-actions"><Button className="secondary" onClick={() => setConfirm(false)}>Cancel</Button>
         <Button className="danger" onClick={() => { void onClear().then(() => { setMessage('Progress cleared.'); setConfirm(false) }).catch(() => setMessage('Progress could not be cleared.')) }}>Clear progress</Button></div>
       <p role="status">{message === 'Progress could not be cleared.' ? message : ''}</p>

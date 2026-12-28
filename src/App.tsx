@@ -6,6 +6,9 @@ import { LazyMotion, MotionConfig, domLayout } from 'motion/react'
 import { Button, ScreenMotion, Sheet } from './components/ui'
 import { Welcome } from './components/Welcome'
 import { availableItems, selectItems, sentenceLength, sentences, prompts, type LessonItem, type Mode } from './data/content'
+import { chapterFor, journeyItems, type JourneyLevel } from './data/journey'
+import { Journey } from './features/journey/Journey'
+import { acceptJourneySentence, emptyJourney, levelCount, suggestedLevel, type JourneyProgress } from './features/journey/progress'
 import { Configure } from './features/practice/Configure'
 import { Session } from './features/practice/Session'
 import { Home } from './screens/Home'
@@ -29,7 +32,9 @@ interface ActiveSession {
   id: string
   config: SessionConfig
   items: LessonItem[]
+  journey?: { level: JourneyLevel; challenge: boolean }
 }
+type Replacement = { mode: Mode; topic?: string } | { level: JourneyLevel; challenge: boolean }
 export default function App() {
   const [page, setPage] = useState<Page>('home')
   const [direction, setDirection] = useState(1)
@@ -38,7 +43,17 @@ export default function App() {
   const [config, setConfig] = useState<SessionConfig | null>(null)
   const [active, setActive] = useState<ActiveSession | null>(null)
   const [parked, setParked] = useState(false)
-  const [replace, setReplace] = useState<{ mode: Mode; topic?: string } | null>(null)
+  const [replace, setReplace] = useState<Replacement | null>(null)
+  const [journeyOpen, setJourneyOpen] = useState(false)
+  const [journey, setJourney] = useState(emptyJourney)
+  const [journeyEntry, setJourneyEntry] = useState(false)
+  const [chapterPicker, setChapterPicker] = useState(false)
+  const [milestone, setMilestone] = useState('')
+  const journeyVisited = useRef(false)
+  const journeyRef = useRef(emptyJourney)
+  const journeyKey = useRef('')
+  const journeyBack = useRef<(() => void) | null>(null)
+  const setJourneyBack = useCallback((handler: (() => void) | null) => { journeyBack.current = handler }, [])
   const [voices, setVoices] = useState<Voice[]>([])
   const [message, setMessage] = useState('')
   const [ready, setReady] = useState(false)
@@ -69,8 +84,15 @@ export default function App() {
       if (!alive) return
       const learner = profileId || crypto.randomUUID()
       const key = `presented:${learner}`
-      const presented = profileId ? await read<{ ids: string[]; generated: ReturnType<typeof sentenceFingerprint>[] }>(key, { ids: [], generated: [] }) : { ids: [], generated: [] }
+      const courseKey = `journey:${learner}`
+      const [presented, course] = profileId ? await Promise.all([
+        read<{ ids: string[]; generated: ReturnType<typeof sentenceFingerprint>[] }>(key, { ids: [], generated: [] }),
+        read<JourneyProgress>(courseKey, emptyJourney),
+      ]) : [{ ids: [], generated: [] }, emptyJourney]
       if (!alive) return
+      journeyKey.current = courseKey
+      journeyRef.current = course
+      setJourney(course)
       historyKey.current = key
       seenRef.current = new Set(presented.ids)
       setSeen(seenRef.current)
@@ -127,7 +149,10 @@ export default function App() {
     const listener = NativeApp.addListener('backButton', () => back.current())
     return () => { void listener.then(handle => handle.remove()) }
   }, [])
-  useEffect(() => { window.scrollTo(0, 0) }, [page, active, parked])
+  const sessionOpen = !!active && !parked
+  useEffect(() => {
+    if (sessionOpen || !journeyOpen) window.scrollTo(0, 0)
+  }, [page, active, parked, journeyOpen, sessionOpen])
 
   function changePage(next: Page) {
     if (next === page) return
@@ -140,6 +165,7 @@ export default function App() {
     if (replace) setReplace(null)
     else if (config) closePicker()
     else if (active && !parked && sessionBack.current) sessionBack.current()
+    else if (journeyOpen && journeyBack.current) journeyBack.current()
     else if (settingsBack.current) settingsBack.current()
     else if (needsName || intro) return
     else if (page !== 'home') changePage('home')
@@ -201,6 +227,63 @@ export default function App() {
     setActive({ id, config: next, items: selected })
     setParked(false)
     closePicker()
+  }
+  const updateJourney = useCallback((updated: JourneyProgress) => {
+    if (journeyRef.current === updated) return
+    journeyRef.current = updated
+    setJourney(updated)
+    void save(journeyKey.current, updated).catch(() => setMessage('Journey progress couldn’t be saved on this device.'))
+  }, [])
+  const selectChapter = useCallback((chapter: string) => {
+    const current = journeyRef.current
+    if (current.selectedChapter !== chapter) updateJourney({ ...current, selectedChapter: chapter })
+  }, [updateJourney])
+  const saveJourneyScroll = useCallback((chapter: string, y: number) => {
+    const current = journeyRef.current
+    if (y !== (current.scroll[chapter] ?? 0)) updateJourney({ ...current, scroll: { ...current.scroll, [chapter]: y } })
+  }, [updateJourney])
+  function openJourney() {
+    tap(settings.haptics)
+    setChapterPicker(false)
+    setJourneyEntry(!journeyVisited.current)
+    journeyVisited.current = true
+    setJourneyOpen(true)
+  }
+  const closeJourney = useCallback(() => setJourneyOpen(false), [])
+  function beginJourney(level: JourneyLevel, challenge = false) {
+    const current = journeyRef.current
+    const items: LessonItem[] = challenge
+      ? [{ id: `${level.id}-challenge`, text: level.speakingChallenge, topic: chapterFor(level).id, mode: 'free',
+        difficulty: 'intermediate', hint: `You can start with “${level.expressions[0]}” if it fits your answer.` }]
+      : journeyItems(level, current.sentences[level.id] ?? [])
+    if (!challenge) updateJourney({ ...current, selectedChapter: chapterFor(level).id, lastLevel: level.id })
+    tap(settings.haptics)
+    setJourneyOpen(true)
+    setJourneyEntry(false)
+    setChapterPicker(false)
+    setActive({
+      id: crypto.randomUUID(), items, journey: { level, challenge },
+      config: {
+        mode: challenge ? 'free' : 'shadowing', approach: 'guided', topic: chapterFor(level).id,
+        difficulty: 'any', length: 'any', count: items.length, minutes: challenge ? .75 : settings.minutes,
+        voice: settings.voice, accent: settings.accent, rate: settings.rate, subtitles: settings.subtitles,
+        auto: true, replay: true, narrate: false,
+      },
+    })
+    setParked(false)
+  }
+  function startJourney(level: JourneyLevel, challenge = false) {
+    if (active && parked) { setReplace({ level, challenge }); return }
+    beginJourney(level, challenge)
+  }
+  function acceptJourney(id: string) {
+    if (!active?.journey || active.journey.challenge) return
+    const { level } = active.journey
+    const before = journeyRef.current
+    const updated = acceptJourneySentence(before, level, id)
+    if (updated === before) return
+    updateJourney(updated)
+    if (levelCount(updated, level) === 10 && chapterFor(level).levels.every(entry => levelCount(updated, entry) === 10)) setMilestone(active.id)
   }
   async function start(next: SessionConfig) {
     if (generation.current) return
@@ -275,15 +358,23 @@ export default function App() {
   }, [])
   async function clear() {
     await save('progress', [])
+    await save(journeyKey.current, emptyJourney)
+    if (active?.journey) closeSession()
+    journeyRef.current = emptyJourney
+    setJourney(emptyJourney)
     entriesRef.current = []
     setEntries([])
   }
   function park() {
     setParked(true)
+    setJourneyOpen(false)
     changePage('home')
   }
-  function resume() { setParked(false) }
-  const sessionOpen = !!active && !parked
+  function resume() {
+    if (active?.journey) setJourneyOpen(true)
+    setParked(false)
+  }
+  const nextJourney = active?.journey ? suggestedLevel(journey, active.journey.level.id) : undefined
   const welcome = intro || !ready || needsName
   const hasResume = !!active && parked
   return <LazyMotion features={domLayout} strict>
@@ -294,20 +385,36 @@ export default function App() {
           setNeedsName(false)
         }} /></main> : <>
         <a className="skip-link" href="#main">Skip to content</a>
-        <main id="main" tabIndex={-1} className={sessionOpen ? 'session-main' : ''}>
+        <main id="main" tabIndex={-1} className={sessionOpen || journeyOpen ? 'session-main' : ''}>
           {active && <Session key={active.id} {...active} settings={settings} voices={voices} parked={parked}
             onPark={park} onClose={closeSession} setBack={setSessionBack} onComplete={complete} onPresented={presented}
-            onAgain={() => begin(active.config, crypto.randomUUID(), active.items)}
-            onNew={() => void start(active.config)} />}
-          {!sessionOpen && <ScreenMotion name={page} direction={direction}>
+            journey={active.journey ? {
+              ...active.journey, completed: levelCount(journey, active.journey.level),
+              milestone: milestone === active.id, nextNumber: nextJourney?.number, onAccepted: acceptJourney,
+              onChallenge: () => { if (active.journey) beginJourney(active.journey.level, true) },
+              onChapters: () => { setChapterPicker(true); closeSession() },
+            } : undefined}
+            onAgain={() => {
+              if (active.journey) beginJourney(active.journey.level, active.journey.challenge)
+              else begin(active.config, crypto.randomUUID(), active.items)
+            }}
+            onNew={() => {
+              if (!active.journey) void start(active.config)
+              else if (nextJourney) beginJourney(nextJourney)
+              else closeSession()
+            }} />}
+          {!sessionOpen && journeyOpen && <Journey progress={journey} animateEntry={journeyEntry} reduced={settings.reduced} showChapters={chapterPicker}
+            british={settings.voice === 'kokoro:gb' || (!settings.voice && settings.accent === 'gb')}
+            onClose={closeJourney} onChapter={selectChapter} onScroll={saveJourneyScroll} onStart={startJourney} setBack={setJourneyBack} />}
+          {!sessionOpen && !journeyOpen && <ScreenMotion name={page} direction={direction}>
             {page === 'home' && <Home settings={settings} entries={entries} resume={hasResume} onResume={resume} onStart={() => void start(configuration(lastMode.current))}
-              onChange={() => open(lastMode.current)} onMode={open} />}
-            {page === 'practice' && <Practice onMode={open} resume={hasResume} onResume={resume} />}
+              onChange={() => open(lastMode.current)} onMode={open} journey={journey} onJourney={openJourney} />}
+            {page === 'practice' && <Practice onMode={open} resume={hasResume} onResume={resume} journey={journey} onJourney={openJourney} />}
             {page === 'progress' && <Progress entries={entries} goal={settings.goal} seen={seen} onPractice={() => changePage('practice')} />}
             {page === 'settings' && <Settings settings={settings} onChange={changeSettings} voices={voices} onClear={clear} onBackDialog={setSettingsBack} />}
           </ScreenMotion>}
         </main>
-        {!sessionOpen && <nav className="bottom-nav" aria-label="Main navigation">{tabs.map(({ id, label, icon: Icon }) =>
+        {!sessionOpen && !journeyOpen && <nav className="bottom-nav" aria-label="Main navigation">{tabs.map(({ id, label, icon: Icon }) =>
           <button key={id} type="button" aria-current={id === page ? 'page' : undefined} onClick={() => changePage(id)}>
             <span className="nav-icon"><Icon size={22} strokeWidth={id === page ? 2.3 : 1.75} aria-hidden /></span><span>{label}</span>
           </button>)}</nav>}
@@ -323,7 +430,8 @@ export default function App() {
             <Button className="primary" onClick={() => {
               closeSession()
               setReplace(null)
-              setConfig(configuration(replace.mode, replace.topic))
+              if ('level' in replace) beginJourney(replace.level, replace.challenge)
+              else setConfig(configuration(replace.mode, replace.topic))
             }}>New practice</Button></div>
         </Sheet>}
         </>}

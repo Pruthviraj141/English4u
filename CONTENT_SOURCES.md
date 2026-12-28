@@ -22,3 +22,15 @@ Phase 2 adds 31 original examples in connected conversation sequences, stored se
 The connected sequences apply research on [repeating oral tasks](https://www.cambridge.org/core/journals/studies-in-second-language-acquisition/article/abs/task-repetition-and-second-language-speech-processing/0EA95A4C7D9E90CD2AB30043F84A4635). Learners can practise clarification, preferences and giving reasons in multiple settings.
 
 The premium session update adds 72 original examples across the existing 12 topics, informed by practical spoken-English domains described by [Cambridge English](https://www.cambridgeenglish.org/learning-english/activities-for-learners/), [British Council LearnEnglish](https://learnenglish.britishcouncil.org/free-resources/speaking) and the [Spoken BNC2014 project](https://www.lancaster.ac.uk/bnc2014/). The app carries forward all existing source attributions and bundles Kokoro-generated American and British readings. See `public/licenses/English4u-narration.txt` for voice provenance.
+
+### Fluency Journey
+
+The 100 anchors come from the course brief. The other 900 practice sentences and
+all independent speaking prompts were authored for English4u. No corpus lines,
+scripts or interview transcripts were imported into Journey. The
+[ICE India overview](https://www.ice-corpora.uzh.ch/en/joinice/Teams/iceind.html)
+and [Lange’s account of spoken Indian English](https://www.benjamins.com/catalog/veaw.g45)
+inform the attention to register and regional variation. The Council of Europe’s
+[CEFR Companion Volume](https://rm.coe.int/common-european-frameworkof-reference-for-languages-learning-teaching/16809ea0d4)
+guides the B1–B2 speaking aims. These are practice targets, not certified levels.
+Listening and repetition are followed by an optional task in the learner’s own words.

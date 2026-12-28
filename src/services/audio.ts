@@ -12,7 +12,7 @@ export async function getVoices() {
 }
 export type Voice = Awaited<ReturnType<typeof getVoices>>[number]
 let cancelVoice: (() => void) | undefined
-function speakNative(text: string, voices: Voice[], key: string, rate: number, accent: string) {
+function speakNative(text: string, voices: Voice[], key: string, rate: number, accent: string, onPlayback?: () => void) {
   if (!native) return Promise.reject(new Error('Narration is available in the Android app.'))
   const voice = voices.find(item => item.voiceURI === key) ?? voices.find(item => item.localService && item.lang.replace('_', '-').toLowerCase() === `en-${accent}`) ?? voices.find(item => item.localService)
   return new Promise<void>((resolve, reject) => {
@@ -29,12 +29,13 @@ function speakNative(text: string, voices: Voice[], key: string, rate: number, a
     }, 45000)
     cancelVoice?.()
     cancelVoice = cancel
+    onPlayback?.()
     void TextToSpeech.speak({ text, lang: voice?.lang ?? 'en-US', voice: voice?.index, rate })
       .then(() => finish(), error => finish(error))
   })
 }
 type Accent = NonNullable<Settings['accent']>
-type Narration = { accent?: Accent; coach?: Settings['coach'] }
+type Narration = { accent?: Accent; coach?: Settings['coach']; journey?: boolean; onPlayback?: () => void }
 export const studioVoices = [
   { key: 'kokoro:us', label: 'Kokoro · American English' },
   { key: 'kokoro:gb', label: 'Kokoro · British English' },
@@ -79,6 +80,10 @@ async function bundled(text: string, accent: 'us' | 'gb') {
   const filename = (await index)[text]
   return typeof filename === 'string' && /^[a-f0-9]{24}\.mp3$/.test(filename) ? new URL(filename, base).href : ''
 }
+export async function hasBritishNarration(texts: readonly string[]) {
+  const clips = await Promise.all(texts.map(text => bundled(text, 'gb')))
+  return clips.every(Boolean)
+}
 export function cancelPreload() {
   for (const audio of warming.values()) {
     audio.removeAttribute('src')
@@ -86,13 +91,14 @@ export function cancelPreload() {
   }
   warming.clear()
 }
-export async function preloadNarration(text: string, key: string, accent: Accent | undefined, signal: AbortSignal) {
+export async function preloadNarration(text: string, key: string, accent: Accent | undefined, signal: AbortSignal, journey = false) {
   if (key && !key.startsWith('kokoro:')) return
   const chosen = getAccent(key, accent)
   if (chosen === 'in') return
-  const url = await bundled(text, chosen)
+  const url = await bundled(text, chosen) || (journey && chosen === 'gb' ? await bundled(text, 'us') : '')
   if (!url || signal.aborted || warming.has(url)) return
-  if (warming.size >= 2) {
+  if (journey) cancelPreload()
+  else if (warming.size >= 2) {
     const oldest = warming.entries().next().value
     if (oldest) {
       oldest[1].removeAttribute('src')
@@ -106,7 +112,7 @@ export async function preloadNarration(text: string, key: string, accent: Accent
   warming.set(url, player)
 }
 
-function playClip(source: string, rate: number, signal: AbortSignal) {
+function playClip(source: string, rate: number, signal: AbortSignal, onPlayback?: () => void) {
   if (signal.aborted) return Promise.reject(new Error('Narration stopped.'))
   const audio = warming.get(source) ?? new Audio(source)
   warming.delete(source)
@@ -118,6 +124,7 @@ function playClip(source: string, rate: number, signal: AbortSignal) {
     const timeout = setTimeout(failed, 45000)
     function finish(error?: Error) {
       clearTimeout(timeout)
+      if (onPlayback) audio.removeEventListener('playing', onPlayback)
       audio.removeEventListener('ended', ended)
       audio.removeEventListener('error', failed)
       signal.removeEventListener('abort', stopped)
@@ -128,6 +135,7 @@ function playClip(source: string, rate: number, signal: AbortSignal) {
       else resolve()
     }
     signal.addEventListener('abort', stopped, { once: true })
+    if (onPlayback) audio.addEventListener('playing', onPlayback, { once: true })
     audio.addEventListener('ended', ended, { once: true })
     audio.addEventListener('error', failed, { once: true })
     void audio.play().catch(failed)
@@ -149,11 +157,15 @@ export async function say(text: string, voices: Voice[], key: string, rate: numb
     }
     const automatic = !voices.some(voice => voice.voiceURI === key)
     if (automatic && accent !== 'in') {
-      const url = await bundled(text, accent)
-      if (url && !signal.aborted) {
-        try { await playClip(url, speed, signal); return } catch { /* Continue with the next narration source. */ }
+      const attempts = options.journey && accent === 'gb' ? ['gb', 'us'] as const : [accent]
+      for (const pack of attempts) {
+        if (signal.aborted) break
+        const url = await bundled(text, pack)
+        if (url && !signal.aborted) {
+          try { await playClip(url, speed, signal, options.onPlayback); return } catch { /* Continue with the next narration source. */ }
+        }
       }
-      if (accent === 'us' && !signal.aborted) {
+      if (!options.journey && accent === 'us' && !signal.aborted) {
         try {
           const { orpheusClips } = await import('./voice-cache')
           const clips = await orpheusClips(text, options.coach, signal)
@@ -168,7 +180,7 @@ export async function say(text: string, voices: Voice[], key: string, rate: numb
       }
     }
     if (signal.aborted) throw new Error('Narration stopped.')
-    await speakNative(text, voices, key, speed, accent)
+    await speakNative(text, voices, key, speed, accent, options.onPlayback)
   } finally {
     if (active === controller) active = undefined
   }

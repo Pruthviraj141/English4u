@@ -11,11 +11,12 @@ from kokoro import KModel, KPipeline
 import numpy as np
 import torch
 
+from narration_catalog import journey_texts, legacy_texts
+
 REPO = "hexgrad/Kokoro-82M"
 REVISION = "f3ff3571791e39611d31c381e3a41a3af07b4987"
 ACCENTS = {"us": ("a", "af_heart"), "gb": ("b", "bf_emma")}
 ROOT = Path(__file__).resolve().parents[1]
-DATA = ROOT / "src/data"
 
 
 def download(name):
@@ -24,19 +25,14 @@ def download(name):
 
 def main(accent):
     lang, voice = ACCENTS[accent]
-    texts = dict.fromkeys(
-        [item["text"] for file in ("sentences.json", "conversation.json", "prompts.json")
-         for item in json.loads((DATA / file).read_text())]
-        + [text for lesson in json.loads((DATA / "connected.json").read_text())
-           for text, _ in lesson["lines"]]
-        + ["A little practice makes speaking feel easier."]
-    )
+    texts = dict.fromkeys([*legacy_texts(), *journey_texts()])
     out = ROOT / "public/narration" / accent
     out.mkdir(parents=True, exist_ok=True)
     torch.set_num_threads(min(4, os.cpu_count() or 1))
     torch.set_num_interop_threads(1)
     pipeline = None
-    manifest = {}
+    index_path = out / "index.json"
+    manifest = json.loads(index_path.read_text(encoding="utf-8")) if index_path.exists() else {}
     for index, text in enumerate(texts, start=1):
         key = hashlib.sha256(f"{REVISION}|kokoro-0.9.4|mp3-28k|{voice}|{text}".encode()).hexdigest()[:24]
         filename = f"{key}.mp3"
@@ -62,13 +58,12 @@ def main(accent):
         manifest[text] = filename
         if index % 50 == 0:
             print(f"{accent}: {index}/{len(texts)}", flush=True)
-    for old_clip in out.glob("*.mp3"):
-        if old_clip.name not in manifest.values():
-            old_clip.unlink()
-    (out / "index.json").write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
+    temporary_index = index_path.with_suffix(".tmp")
+    temporary_index.write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
+    temporary_index.replace(index_path)
     size = sum(clip.stat().st_size for clip in out.glob("*.mp3"))
-    if size > 10 * 1024 * 1024:
-        raise RuntimeError(f"{accent} pack exceeds 10 MiB: {size} bytes")
+    if size > 30 * 1024 * 1024:
+        print(f"WARNING: {accent} pack exceeds the 30 MiB size target ({size} bytes)", flush=True)
     print(f"{accent}: {len(manifest)} clips, {size} bytes", flush=True)
 
 

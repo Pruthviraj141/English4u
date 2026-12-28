@@ -74,3 +74,58 @@ test('session transitions keep terminal states and reject duplicate mic starts',
   assert.equal(nextStage('review', 'completed'), 'completed')
   assert.equal(nextStage('completed', 'ready'), 'completed')
 })
+
+test('Fluency Journey contains its complete authored curriculum and valid metadata', () => {
+  const { version, chapters } = data('journey')
+  const grammar = data('journey-grammar')
+  assert.equal(version, 1)
+  assert.equal(chapters.length, 10)
+  assert.equal(new Set(chapters.map(chapter => chapter.id)).size, 10)
+  const levels = new Set()
+  const ids = new Set()
+  const used = new Set()
+  const normalise = text => words(text).join(' ')
+  const texts = new Set([
+    ...[...sentences, ...prompts, ...data('conversation')].map(item => normalise(item.text)),
+    ...data('connected').flatMap(lesson => lesson.lines.map(([text]) => normalise(text))),
+  ])
+  const word = text => typeof text === 'string' && text.trim().length > 0
+  for (const [chapterOffset, chapter] of chapters.entries()) {
+    assert.ok(word(chapter.title) && word(chapter.note))
+    assert.equal(chapter.levels.length, 10)
+    for (const [levelOffset, level] of chapter.levels.entries()) {
+      const number = 10 * chapterOffset + levelOffset + 1
+      assert.equal(level.number, number)
+      assert.equal(level.id, `journey-${String(number).padStart(3, '0')}`)
+      assert.ok(!levels.has(level.id), level.id)
+      levels.add(level.id)
+      assert.ok([level.title, level.objective, level.articulation, level.speakingChallenge].every(word), level.id)
+      assert.ok(['casual', 'neutral', 'professional'].includes(level.register), level.id)
+      assert.ok(level.grammarFocus.length >= 1 && level.grammarFocus.length <= 3, level.id)
+      assert.ok(level.expressions.length >= 2 && level.expressions.length <= 3 && level.expressions.every(word), level.id)
+      for (const key of level.grammarFocus) {
+        assert.ok(Object.hasOwn(grammar, key), key)
+        used.add(key)
+      }
+      assert.equal(level.sentences.length, 10)
+      for (const [index, sentence] of level.sentences.entries()) {
+        assert.equal(sentence.id, `${level.id}-${String(index + 1).padStart(2, '0')}`)
+        assert.ok(!ids.has(sentence.id), sentence.id)
+        ids.add(sentence.id)
+        assert.match(sentence.text, /^[A-Z].+[.!?]$/u)
+        const tokens = words(sentence.text)
+        assert.ok(tokens.length >= 8 && tokens.length <= 32 && !sentence.text.includes('/'), sentence.id)
+        const text = normalise(sentence.text)
+        assert.ok(!texts.has(text), sentence.id)
+        texts.add(text)
+      }
+    }
+  }
+  assert.equal(levels.size, 100)
+  assert.equal(ids.size, 1000)
+  for (const time of ['present', 'past', 'future']) {
+    for (const aspect of ['simple', 'continuous', 'perfect', 'perfect_continuous']) {
+      assert.ok(used.has(`${time}_${aspect}`), `${time}_${aspect}`)
+    }
+  }
+})

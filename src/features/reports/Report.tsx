@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
-import { ArrowRight, Check, Headphones, RotateCcw, Volume2 } from 'lucide-react'
+import { ArrowRight, Check, Headphones, Mic, RotateCcw, Volume2 } from 'lucide-react'
 import { m, useReducedMotion } from 'motion/react'
 import { Button, modeInfo } from '../../components/ui'
 import { FlyingSky, Illustration, ScoreRing, SparkBurst } from '../../components/Illustration'
@@ -8,6 +8,8 @@ import { timeLabel } from '../../services/storage'
 import type { Sentence, Prompt } from '../../data/content'
 import { words, type align } from '../../lib/scoring'
 import { native, say, stopVoice, type Voice } from '../../services/audio'
+import { chapterFor, type JourneyLevel } from '../../data/journey'
+import { LessonNotes } from '../journey/LessonNotes'
 import { playComplete } from '../../services/sfx'
 
 export interface Attempt {
@@ -21,6 +23,16 @@ export interface Attempt {
   recordingWindow?: boolean
   skipped?: boolean
 }
+export interface JourneyResult {
+  level: JourneyLevel
+  completed: number
+  milestone: boolean
+  challenge: boolean
+  nextNumber?: number
+  onChallenge: () => void
+  onChapters: () => void
+}
+
 const CoachFeedback = lazy(() => import('./CoachFeedback'))
 function CountUp({ value, display = String, reduced = false }: { value: number; display?: (value: number) => string; reduced?: boolean }) {
   const prefersReduced = useReducedMotion()
@@ -39,7 +51,8 @@ function CountUp({ value, display = String, reduced = false }: { value: number; 
   }, [value, prefersReduced, reduced])
   return <span aria-label={display(value)}>{display(prefersReduced || reduced ? value : shown)}</span>
 }
-export function Report({ config, attempts, planned, voices, reduced, sound = true, coach, name, onDone, onAgain, onNew }: {
+export function Report({ config, attempts, planned, voices, reduced, sound = true, coach, name, journey, onDone, onAgain, onNew }: {
+  journey?: JourneyResult
   config: SessionConfig; attempts: Attempt[]; planned: number; voices: Voice[]; reduced: boolean; sound?: boolean; coach: Settings['coach']; name: string; onDone: () => void; onAgain: () => void; onNew: () => void
 }) {
   const reducedMotion = useReducedMotion()
@@ -48,7 +61,7 @@ export function Report({ config, attempts, planned, voices, reduced, sound = tru
   const media = useRef<HTMLAudioElement>(null)
   const playbackId = useRef(0)
   const chimePlayed = useRef(false)
-  const completed = attempts.filter(attempt => !attempt.skipped)
+  const completed = attempts.filter(attempt => !attempt.skipped && (!journey || words(attempt.speech).length > 0 || attempt.recorded))
   const seconds = completed.reduce((sum, attempt) => sum + attempt.seconds, 0)
   const recognisedWords = completed.reduce((sum, attempt) => sum + words(attempt.speech).length, 0)
   const timed = completed.filter(attempt => !attempt.recordingWindow && !!attempt.speech && attempt.seconds >= 1)
@@ -60,6 +73,11 @@ export function Report({ config, attempts, planned, voices, reduced, sound = tru
   const wpm = timedSeconds >= 10 && timedWords > 0 ? Math.round(timedWords * 60 / timedSeconds) : null
   const guided = config.mode === 'shadowing' && config.approach === 'guided'
   const complete = hasSpeaking && completed.length >= planned
+  const levelComplete = !!journey && journey.completed === 10
+  const levelReport = !!journey && !journey.challenge
+  const celebration = journey?.milestone ? 'Chapter complete'
+    : levelReport ? levelComplete ? 'Level complete' : hasSpeaking || journey.completed > 0 ? 'Progress saved' : 'Level paused'
+    : complete ? 'Session complete' : hasSpeaking ? 'Practice saved' : 'Session ended'
 
   useEffect(() => {
     if (hasSpeaking && !chimePlayed.current) { chimePlayed.current = true; playComplete(sound) }
@@ -86,7 +104,7 @@ export function Report({ config, attempts, planned, voices, reduced, sound = tru
         await media.current.play()
         return
       }
-      await say(attempt.item.text, voices, config.voice, config.rate, { accent: config.accent, coach })
+      await say(attempt.item.text, voices, config.voice, config.rate, { accent: config.accent, coach, journey: !!journey })
     } catch {
       if (id === playbackId.current) setMessage('Audio couldn’t play. Try again.')
     }
@@ -104,11 +122,13 @@ export function Report({ config, attempts, planned, voices, reduced, sound = tru
         initial={reduced ? false : { scale: 1.45, opacity: 0, rotate: -10 }}
         animate={{ scale: 1, opacity: 1, rotate: -2 }}
         transition={{ type: 'spring', stiffness: 420, damping: 22, delay: .14 }}>
-        {complete ? 'Session Complete' : 'Great Practice'}
+        {journey?.milestone ? 'Milestone' : complete ? 'Session Complete' : 'Great Practice'}
       </m.span>}
-      <p>{modeInfo[config.mode].title}</p>
-      <h1>{complete ? 'Session complete' : hasSpeaking ? 'Practice saved' : 'Session ended'}</h1>
-      <p>{hasSpeaking ? 'You made time to use your voice today.' : 'You can start a new practice whenever you’re ready.'}</p>
+      <p>{journey ? (journey.challenge ? `Level ${journey.level.number} · Speaking challenge` : `Fluency Journey · Level ${journey.level.number}`) : modeInfo[config.mode].title}</p>
+      <h1>{celebration}</h1>
+      <p>{journey?.milestone ? `10 levels completed in ${chapterFor(journey.level).title}.`
+        : levelReport ? `${journey.completed} of 10 sentences practised in ${journey.level.title}.`
+        : hasSpeaking ? 'You made time to use your voice today.' : 'You can start a new practice whenever you’re ready.'}</p>
       {hasSpeaking && (score !== null ? (
         <ScoreRing value={score / 100} label={`${score} percent average word match`} color="var(--green)" />
       ) : (
@@ -116,18 +136,36 @@ export function Report({ config, attempts, planned, voices, reduced, sound = tru
       ))}
     </section>
     <m.section className="report-metrics" aria-label="Session metrics" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: reduced ? 0 : .12 }}>
-      <div><small>{config.mode === 'shadowing' ? 'Sentences completed' : config.mode === 'interview' ? 'Questions answered' : 'Prompts completed'}</small>
+      <div><small>{config.mode === 'shadowing' ? (journey ? 'Practised this session' : 'Sentences completed') : config.mode === 'interview' ? 'Questions answered' : 'Prompts completed'}</small>
         <strong><CountUp value={completed.length} reduced={reduced} /></strong></div>
       <div><small>{completed.some(attempt => attempt.recordingWindow || attempt.recorded) ? 'Recorded time' : 'Est. speaking time'}</small><strong>{seconds > 0 ? <CountUp value={seconds} display={timeLabel} reduced={reduced} /> : '—'}</strong></div>
       <div><small>Recognised words</small><strong>{recognisedWords ? <CountUp value={recognisedWords} reduced={reduced} /> : '—'}</strong></div>
       {score !== null && <div><small>Avg. word match</small><strong><CountUp value={score} display={value => `${value}%`} reduced={reduced} /></strong></div>}
       {wpm !== null && <div><small>Est. words/min</small><strong><CountUp value={wpm} reduced={reduced} /></strong></div>}
     </m.section>
-    <div className="report-actions">
+    {journey ? <>
+      <div className="report-actions journey-report-actions">
+        {levelComplete && journey.nextNumber && <Button className="primary" onClick={onNew}>Continue to level {journey.nextNumber}<ArrowRight size={17} aria-hidden /></Button>}
+        <Button className={levelComplete && journey.nextNumber ? 'secondary' : 'primary'} onClick={levelReport && !levelComplete ? onAgain : onDone}>
+          {levelReport && !levelComplete ? 'Resume level' : 'Return to Journey'}
+        </Button>
+        {levelReport && !levelComplete && <Button className="secondary" onClick={onDone}>Return to Journey</Button>}
+        {levelComplete && <Button className="secondary" onClick={onAgain}><RotateCcw size={17} aria-hidden /> {journey.challenge ? 'Try again' : 'Practise again'}</Button>}
+        {journey.milestone && <Button className="secondary" onClick={journey.onChapters}>Choose another chapter</Button>}
+      </div>
+      {levelReport && <section className="journey-report-study" aria-label="Level practice notes">
+        <LessonNotes level={journey.level} />
+        {levelComplete && <div className="card">
+          <h2>Say it your way</h2>
+          <p>{journey.level.speakingChallenge}</p>
+          <Button className="secondary" onClick={journey.onChallenge}><Mic size={17} aria-hidden /> Try a 45-second challenge</Button>
+        </div>}
+      </section>}
+    </> : <div className="report-actions">
       <Button className="secondary" onClick={onAgain}><RotateCcw size={17} aria-hidden /> Practise again</Button>
       <Button className="secondary" onClick={onNew}>New lesson <ArrowRight size={17} aria-hidden /></Button>
       <Button className="primary" onClick={onDone}>Done</Button>
-    </div>
+    </div>}
     {coach.feedback && coach.endpoint && coach.token && recognisedWords > 0 && <Suspense fallback={<p className="supporting" role="status">Opening AI feedback…</p>}>
       <CoachFeedback coach={coach} mode={config.mode} name={name} attempts={attempts} />
     </Suspense>}

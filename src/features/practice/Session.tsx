@@ -10,7 +10,7 @@ import { beginRecording, cancelPreload, cancelRecording, endRecording, native, p
 import { listen, NoSpeech, RecognitionInterrupted, prepareSpeech, type Capture } from '../../services/speech'
 import { playDing } from '../../services/sfx'
 import { dayKey, tap, timeLabel, type Aggregate, type SessionConfig, type Settings } from '../../services/storage'
-import { Report, type Attempt } from '../reports/Report'
+import { Report, type Attempt, type JourneyResult } from '../reports/Report'
 import { nextStage, type Stage } from './state'
 
 const praisePool = ['Nice!', 'Smooth!', 'Great flow!', 'Spot on!', 'Clean!']
@@ -21,9 +21,10 @@ const stageCopy: Record<Stage, string> = {
 }
 const activeStages: Stage[] = ['countdown', 'playing', 'preparing', 'listening', 'processing']
 
-export function Session({ id, config, items, settings, voices, parked, onPark, onClose, onAgain, onNew, onComplete, onPresented, setBack }: {
+export function Session({ id, config, items, settings, voices, parked, onPark, onClose, onAgain, onNew, onComplete, onPresented, setBack, journey }: {
   id: string; config: SessionConfig; items: LessonItem[]; settings: Settings; voices: Voice[]; parked: boolean
   onPark: () => void; onClose: () => void; onAgain: () => void; onNew: () => void
+  journey?: JourneyResult & { onAccepted: (id: string) => void }
   onComplete: (entry: Aggregate) => void; onPresented: (item: LessonItem) => void; setBack: (handler: (() => void) | null) => void
 }) {
   const [stage, setStage] = useState<Stage>('ready')
@@ -34,6 +35,8 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
   const [exit, setExit] = useState(false)
   const [remaining, setRemaining] = useState(config.minutes * 60)
   const [wordCount, setWordCount] = useState(0)
+  const [loadingNarration, setLoadingNarration] = useState(false)
+  const [phraseGuides, setPhraseGuides] = useState(false)
   const [nativeOverride, setNativeOverride] = useState(false)
   const [coachPop, setCoachPop] = useState<{ id: number; text: string; combo: number } | null>(null)
   const comboRef = useRef(0)
@@ -69,8 +72,10 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
   const reenter = useRef<() => void>(() => {})
   const shadow = config.mode === 'shadowing'
   const along = shadow && config.approach === 'along'
-  const cloud = !along && !nativeOverride && settings.coach.transcription && !!settings.coach.endpoint && !!settings.coach.token
+  const cloud = !journey && !along && !nativeOverride && settings.coach.transcription && !!settings.coach.endpoint && !!settings.coach.token
   const item = items[index]
+  const isJourney = !!journey
+  const narration = { accent: config.accent, coach: settings.coach, journey: isJourney }
 
   const move = useCallback((next: Stage) => {
     const updated = nextStage(stageRef.current, next)
@@ -85,6 +90,7 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
   }, [])
   const stop = useCallback(() => {
     operation.current++
+    setLoadingNarration(false)
     cancelDelay.current?.()
     cancelMeter.current?.()
     upload.current?.abort()
@@ -154,18 +160,18 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
   }, [setBack, parked, exit, pause, onClose])
 
   useEffect(() => {
-    if (parked || stage === 'completed') return
+    if (isJourney || parked || stage === 'completed') return
     onPresented(item)
-  }, [item, parked, stage, onPresented])
+  }, [isJourney, item, parked, stage, onPresented])
 
   useEffect(() => {
     const upcoming = items[index + 1]
     if (parked || stage === 'paused' || stage === 'completed') { cancelPreload(); return }
     if (!upcoming || !shadow) return
     const controller = new AbortController()
-    void preloadNarration(upcoming.text, config.voice, config.accent, controller.signal)
+    void preloadNarration(upcoming.text, config.voice, config.accent, controller.signal, isJourney)
     return () => controller.abort()
-  }, [index, items, parked, shadow, config.voice, config.accent, stage === 'paused' || stage === 'completed'])
+  }, [index, items, parked, shadow, isJourney, config.voice, config.accent, stage === 'paused' || stage === 'completed'])
 
   function delay(milliseconds: number) {
     return new Promise<void>(resolve => {
@@ -236,15 +242,20 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
   async function confirm(result: Attempt) {
     settleClock()
     result.day ??= dayKey()
+    const firstConfirmation = pendingRef.current !== result
     pendingRef.current = result
     setPending(result)
-    if (!result.skipped) {
+    if (journey && firstConfirmation && !result.skipped && (words(result.speech).length > 0 || result.recorded)) {
+      journey.onAccepted(result.item.id)
+      recordProgress([...attemptsRef.current, result], false)
+    }
+    if (firstConfirmation && !result.skipped) {
       comboRef.current++
       const combo = comboRef.current
       const text = combo >= 5 ? `${combo} in a row!` : combo === 3 ? '3 in a row!' : praisePool[(combo - 1) % praisePool.length]
       setCoachPop({ id: ++popSeq.current, text, combo })
       playDing(settings.sound !== false)
-    } else {
+    } else if (result.skipped) {
       comboRef.current = 0
     }
     move('review')
@@ -304,7 +315,7 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
     try {
       if (along) {
         move('playing')
-        await say(turn.text, voices, config.voice, config.rate, { accent: config.accent, coach: settings.coach })
+        await say(turn.text, voices, config.voice, config.rate, narration)
       } else {
         if (!shadow && turnClock.current === null) turnClock.current = performance.now()
         move('listening')
@@ -353,6 +364,23 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
     const token = ++operation.current
     const valid = () => operation.current === token
     const useCloud = cloud && !forceNative
+    const playNarrator = async () => {
+      if (!isJourney) move('playing')
+      else setLoadingNarration(true)
+      try {
+        await say(turn.text, voices, config.voice, config.rate, {
+          ...narration,
+          onPlayback: isJourney ? () => {
+            if (valid()) {
+              setLoadingNarration(false)
+              move('playing')
+            }
+          } : undefined,
+        })
+      } finally {
+        if (isJourney && valid()) setLoadingNarration(false)
+      }
+    }
     const meter = (value: number) => {
       if (!valid()) return
       const v = String(value)
@@ -366,13 +394,13 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
       pendingRef.current = null
       setPending(null)
     }
-    move(replayOnly ? 'playing' : 'preparing')
+    move(replayOnly && !isJourney ? 'playing' : 'preparing')
     try {
       await stopping.current
       if (!valid()) return
       if (!native) throw new Error('Open the Android app to use narration and the microphone.')
       if (replayOnly) {
-        await say(turn.text, voices, config.voice, config.rate, { accent: config.accent, coach: settings.coach })
+        await playNarrator()
         if (valid()) move(previous === 'review' ? 'review' : 'ready')
         return
       }
@@ -388,8 +416,7 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
         move('preparing')
       }
       if (!along && (shadow || (config.narrate && !narratorDone.current))) {
-        move('playing')
-        await say(turn.text, voices, config.voice, config.rate, { accent: config.accent, coach: settings.coach })
+        await playNarrator()
         if (!valid()) return
         narratorDone.current = true
         move('preparing')
@@ -417,6 +444,7 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
           if (!valid()) return
           capture.current = null
           if (shadow) {
+            if (isJourney && !words(result.text).length) throw new NoSpeech()
             move('processing')
             await confirm({ item: turn, speech: result.text, seconds: result.seconds, evaluated: align(turn.text, result.text) })
             return
@@ -448,8 +476,7 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
             setError('Let’s hear that once more.')
             await delay(220)
             if (!valid()) return
-            move('playing')
-            await say(turn.text, voices, config.voice, config.rate, { accent: config.accent, coach: settings.coach })
+            await playNarrator()
             if (!valid()) return
             setError('')
             move('preparing')
@@ -495,16 +522,18 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
   const topic = topics.find(entry => entry.id === item.topic)
   const leave = () => { pause(); setExit(true) }
   const showText = !shadow || config.subtitles
+  const phrases = isJourney && shadow ? item.text.split(/(?<=[,;]) +/) : []
+  const savingTurn = isJourney && !!pending
   const dot = stage === 'listening' || (along && stage === 'playing')
 
   return <section className={`session-view session-${accent}`} hidden={parked}>
     {stage === 'completed' ? <Report config={config} attempts={attempts} planned={items.length} voices={voices} coach={settings.coach} name={settings.name}
-      reduced={settings.reduced} sound={settings.sound !== false} onDone={onClose} onAgain={onAgain} onNew={onNew} /> : <>
+      journey={journey} reduced={settings.reduced} sound={settings.sound !== false} onDone={onClose} onAgain={onAgain} onNew={onNew} /> : <>
       <header className="session-header"><IconButton label="Leave practice" onClick={leave}><ArrowLeft size={23} aria-hidden /></IconButton>
-        <div><strong>{modeInfo[config.mode].title}</strong><small>{topic?.short ?? (config.topic === 'custom' ? 'Custom topic' : '')}</small></div>
+        <div><strong>{isJourney ? 'Fluency Journey' : modeInfo[config.mode].title}</strong><small>{journey ? `Level ${journey.level.number}${journey.challenge ? ' · Speaking challenge' : ''}` : topic?.short ?? (config.topic === 'custom' ? 'Custom topic' : '')}</small></div>
         <span aria-label={`Exercise ${index + 1} of ${items.length}`}>{index + 1}/{items.length}</span>
       </header>
-      <div className="unit-track" aria-hidden>{items.map((entry, i) => <m.span key={entry.id} className={`${i < index ? 'filled' : i === index ? 'filled current' : ''}`}
+      <div className="unit-track" aria-hidden>{items.map((entry, i) => <m.span key={entry.id} className={`${i < index && (!isJourney || !attemptsRef.current[i]?.skipped) ? 'filled' : i === index ? 'filled current' : ''}`}
         initial={false} animate={{ scaleX: i <= index ? 1 : .98, opacity: i === index ? .92 : 1 }} transition={spring} />)}</div>
       <div className="card-deck">
         <AnimatePresence mode="popLayout" initial={false}>
@@ -515,11 +544,15 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
             transition={{ type: 'spring', stiffness: 360, damping: 28 }}>
             <FlyingSky variant="session" active={stage === 'playing' || stage === 'listening' || stage === 'review'} />
             <p>{shadow ? along ? 'Speak just behind the narrator' : 'Listen, then say it back' : config.mode === 'interview' ? 'Interview question' : 'Your speaking prompt'}</p>
-            <h1>{showText ? item.text : 'Listen for the full sentence'}</h1>
+            <h1>{!showText ? 'Listen for the full sentence' : phraseGuides && phrases.length > 1
+              ? phrases.map((phrase, i) => <span key={i}>{i > 0 && <span className="journey-phrase-divider" aria-hidden> / </span>}{phrase}</span>)
+              : item.text}</h1>
             {'hint' in item && <details><summary><Lightbulb size={16} aria-hidden /> Speaking hints</summary><p>{item.hint}</p></details>}
           </m.div>
         </AnimatePresence>
       </div>
+      {isJourney && shadow && showText && <Button className="text-button journey-phrase-toggle" aria-pressed={phraseGuides}
+        onClick={() => setPhraseGuides(value => !value)}>Phrase pauses</Button>}
       {!shadow && <p className="speaking-clock" aria-label="Speaking time remaining">{timeLabel(remaining)} <small>remaining</small></p>}
       <div className={`audio-controls ${stage}`} ref={controlsRef}>
         <div className="audio-orbit">
@@ -564,17 +597,17 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
           </AnimatePresence>
         </div>
         <VoiceWave mode={stage === 'listening' ? 'listening' : stage === 'playing' ? 'playing' : 'idle'} />
-        <p className="listen-state" role="status">{dot && <i aria-hidden />}{along && stage === 'playing' ? 'Speak along' : cloud && stage === 'listening' ? 'Recording for cloud transcription' : stageCopy[stage]}</p>
+        <p className="listen-state" role="status">{dot && <i aria-hidden />}{along && stage === 'playing' ? 'Speak along' : cloud && stage === 'listening' ? 'Recording for cloud transcription' : loadingNarration ? 'Getting audio ready…' : stageCopy[stage]}</p>
         <p className="supporting control-note" role={error ? 'status' : undefined}>{error || (!native ? 'Open the Android app to practise aloud.' : along ? 'Headphones recommended' : cloud && stage === 'listening' ? 'Record for at least 10 seconds, then finish.' : wordCount ? `${wordCount} recognised words` : '')}</p>
       </div>
       <div className="session-actions">
-        {shadow && !along && config.replay !== false && <Button className="secondary" disabled={!native || stage === 'countdown'}
+        {shadow && !along && config.replay !== false && <Button className="secondary" disabled={!native || stage === 'countdown' || savingTurn}
           onClick={() => { pause(); void run(item, !config.auto) }}><Volume2 size={18} aria-hidden /> Replay</Button>}
         {along && <span className="headphone-note"><Headphones size={20} aria-hidden /> Speak along</span>}
         <Button className="secondary" onClick={() => stage === 'paused' ? resume() : busy || stage === 'review' ? pause() : void run(item)}>
           {busy || stage === 'review' ? <Pause size={16} aria-hidden /> : <Play size={16} aria-hidden />}{stage === 'paused' ? 'Resume' : busy || stage === 'review' ? 'Pause' : 'Start'}
         </Button>
-        <Button className="secondary" onClick={() => {
+        <Button className="secondary" disabled={savingTurn} onClick={() => {
           forgetRecording(pendingRef.current)
           advance({ item, speech: '', seconds: 0, evaluated: null, skipped: true })
         }}><SkipForward size={17} aria-hidden /> Skip</Button>
