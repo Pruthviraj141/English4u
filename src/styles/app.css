@@ -389,6 +389,7 @@ main { padding: calc(22px + var(--safe-top)) max(20px, var(--safe-right)) calc(1
 .report-metrics > div:last-child:nth-child(odd) { grid-column: 1 / -1; }
 .report-actions { flex-wrap: wrap; }
 .report-actions .button { white-space: nowrap; }
+.report-actions .button svg { flex-shrink: 0; }
 .coach-card { display: grid; gap: 10px; background: var(--blue); border-color: transparent; }
 .coach-card ul { padding-left: 20px; list-style: disc; }
 .coach-example { background: var(--surface); border-radius: 13px; padding: 12px; }

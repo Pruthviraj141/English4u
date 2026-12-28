@@ -125,7 +125,7 @@ export function Report({ config, attempts, planned, voices, reduced, sound = tru
     </m.section>
     <div className="report-actions">
       <Button className="secondary" onClick={onAgain}><RotateCcw size={17} aria-hidden /> Practise again</Button>
-      <Button className="secondary" onClick={onNew}>Start a new lesson <ArrowRight size={17} aria-hidden /></Button>
+      <Button className="secondary" onClick={onNew}>New lesson <ArrowRight size={17} aria-hidden /></Button>
       <Button className="primary" onClick={onDone}>Done</Button>
     </div>
     {coach.feedback && coach.endpoint && coach.token && recognisedWords > 0 && <Suspense fallback={<p className="supporting" role="status">Opening AI feedback…</p>}>
