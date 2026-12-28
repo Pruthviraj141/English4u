@@ -4,7 +4,7 @@ English4u is a personal Android speaking app with guided repetition, speak-along
 
 ## Android APK
 
-The English4u Android workflow produces the `English4u-Phase1-APK` artifact on pull requests, pushes to main, and manual runs. Download the artifact from the corresponding GitHub Actions run, unzip it, and open `app-debug.apk` on Android. Android may ask you to allow installs from the application that opened the APK. Debug signing can change between CI runs, so an existing installation may require an uninstall before an update.
+The English4u Android workflow produces the `English4u-Phase2-APK` artifact on pull requests, pushes to main, and manual runs. Download the artifact from the corresponding GitHub Actions run, unzip it, and open `app-debug.apk` on Android. Android may ask you to allow installs from the application that opened the APK. Debug signing can change between CI runs, so an existing installation may require an uninstall before an update.
 
 ## First device check
 

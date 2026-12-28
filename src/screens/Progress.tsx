@@ -1,10 +1,10 @@
-import { Activity, ArrowRight, CalendarDays, ChevronRight } from 'lucide-react'
+import { Activity, ArrowRight, CalendarDays, ChevronRight, Flame, Target } from 'lucide-react'
 import { Button, Heading, ModeIcon, modeInfo } from '../components/ui'
 import { dayKey, streak, timeLabel, type Aggregate } from '../services/storage'
 import { modes } from './Home'
 import { m } from 'motion/react'
 
-export function Progress({ entries, onPractice }: { entries: Aggregate[]; onPractice: () => void }) {
+export function Progress({ entries, goal, onPractice }: { entries: Aggregate[]; goal: number; onPractice: () => void }) {
   const total = entries.reduce((sum, entry) => sum + entry.seconds, 0)
   const week = Array.from({ length: 7 }, (_, i) => {
     const date = new Date()
@@ -15,13 +15,27 @@ export function Progress({ entries, onPractice }: { entries: Aggregate[]; onPrac
       seconds: entries.filter(entry => entry.date === key).reduce((sum, entry) => sum + entry.seconds, 0),
     }
   })
+  const today = week.at(-1)?.seconds ?? 0
+  const fraction = Math.min(1, today / (goal * 60))
+  const currentStreak = streak(entries)
   const maximum = Math.max(1, ...week.map(day => day.seconds))
   return <>
     <Heading title="Progress" subtitle="Every time you speak, it adds up." />
+    <section className="daily-progress card" aria-label="Today's progress">
+      <div className="daily-ring" role="img" aria-label={`${Math.round(fraction * 100)} percent of daily goal`}>
+        <svg viewBox="0 0 64 64" aria-hidden>
+          <circle cx="32" cy="32" r="26" fill="none" stroke="var(--line)" strokeWidth="6" />
+          <m.circle cx="32" cy="32" r="26" fill="none" stroke="var(--green)" strokeWidth="6" strokeLinecap="round"
+            transform="rotate(-90 32 32)" initial={false} animate={{ pathLength: fraction, opacity: fraction > 0 ? 1 : 0 }} transition={{ duration: .3 }} />
+        </svg>
+        <Target size={21} aria-hidden />
+      </div>
+      <div><h2>Today’s goal</h2><p><strong>{timeLabel(today)}</strong> of {goal} min</p></div>
+      <span className="streak-mark"><Flame size={19} aria-hidden /> {currentStreak} {currentStreak === 1 ? 'day' : 'days'}</span>
+    </section>
     <section className="progress-summary" aria-label="Practice totals">
       <div><small>Total speaking</small><strong>{timeLabel(total)}</strong></div>
       <div><small>Completed sessions</small><strong>{entries.filter(entry => entry.finished ?? entry.completed === entry.planned).length}</strong></div>
-      <div><small>Day streak</small><strong>{streak(entries)}</strong></div>
     </section>
     {!entries.length && <section className="empty card">
       <span className="mode-icon teal"><Activity aria-hidden size={25} /></span>

@@ -37,22 +37,25 @@ export function stopVoice() {
   return native ? TextToSpeech.stop() : Promise.resolve()
 }
 
-export async function beginRecording(stillActive: () => boolean) {
+export async function prepareRecording() {
   if (!native) throw new Error('Recording is available in the Android app.')
   let { recordAudio } = await CapacitorAudioRecorder.checkPermissions()
   if (recordAudio === 'prompt' || recordAudio === 'prompt-with-rationale') {
     ;({ recordAudio } = await CapacitorAudioRecorder.requestPermissions())
   }
   if (recordAudio !== 'granted') throw new Error('Allow microphone access in Android app settings to record your voice.')
-  if (stillActive()) await CapacitorAudioRecorder.startRecording()
 }
+export const beginRecording = (compact = false) => CapacitorAudioRecorder.startRecording(compact ? { bitRate: 64000 } : undefined)
+
+export const recordingLevel = () => CapacitorAudioRecorder.getCurrentAmplitude()
+
 export async function endRecording() {
   const { uri, duration } = await CapacitorAudioRecorder.stopRecording()
   if (!uri) throw new Error('Your recording could not be saved. Try again.')
   try {
     const response = await fetch(Capacitor.convertFileSrc(uri))
     if (!response.ok) throw new Error('Your recording could not be opened. Try again.')
-    return { url: URL.createObjectURL(await response.blob()), seconds: (duration ?? 0) / 1000 }
+    return { blob: await response.blob(), seconds: (duration ?? 0) / 1000 }
   } finally {
     await Filesystem.deleteFile({ path: uri }).catch(() => {})
   }

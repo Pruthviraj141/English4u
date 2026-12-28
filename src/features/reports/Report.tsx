@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
-import { Check, Headphones, RotateCcw, Volume2 } from 'lucide-react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { ArrowRight, Check, Headphones, RotateCcw, Volume2 } from 'lucide-react'
 import { m, useReducedMotion } from 'motion/react'
 import { Button, modeInfo } from '../../components/ui'
-import type { SessionConfig } from '../../services/storage'
+import { Illustration } from '../../components/Illustration'
+import type { SessionConfig, Settings } from '../../services/storage'
 import { timeLabel } from '../../services/storage'
 import type { Sentence, Prompt } from '../../data/content'
 import { words, type align } from '../../lib/scoring'
@@ -14,9 +15,12 @@ export interface Attempt {
   seconds: number
   evaluated: ReturnType<typeof align>
   recording?: string
+  recorded?: boolean
+  recordingWindow?: boolean
   skipped?: boolean
 }
-const colours = ['#eac16e', '#72caaa', '#ee9c83', '#9ca7e8']
+const CoachFeedback = lazy(() => import('./CoachFeedback'))
+const colours = ['var(--gold)', 'var(--green)', 'var(--bright-coral)', 'var(--purple)', 'var(--sky)']
 function CountUp({ value, display = String, reduced = false }: { value: number; display?: (value: number) => string; reduced?: boolean }) {
   const prefersReduced = useReducedMotion()
   const [shown, setShown] = useState(value)
@@ -34,8 +38,8 @@ function CountUp({ value, display = String, reduced = false }: { value: number; 
   }, [value, prefersReduced, reduced])
   return <span aria-label={display(value)}>{display(prefersReduced || reduced ? value : shown)}</span>
 }
-export function Report({ config, attempts, planned, voices, reduced, onDone, onAgain }: {
-  config: SessionConfig; attempts: Attempt[]; planned: number; voices: Voice[]; reduced: boolean; onDone: () => void; onAgain: () => void
+export function Report({ config, attempts, planned, voices, reduced, coach, name, onDone, onAgain, onNew }: {
+  config: SessionConfig; attempts: Attempt[]; planned: number; voices: Voice[]; reduced: boolean; coach: Settings['coach']; name: string; onDone: () => void; onAgain: () => void; onNew: () => void
 }) {
   const reducedMotion = useReducedMotion()
   const [playing, setPlaying] = useState('')
@@ -44,18 +48,23 @@ export function Report({ config, attempts, planned, voices, reduced, onDone, onA
   const playbackId = useRef(0)
   const completed = attempts.filter(attempt => !attempt.skipped)
   const seconds = completed.reduce((sum, attempt) => sum + attempt.seconds, 0)
-  const timedWords = completed.filter(attempt => attempt.seconds >= 1).reduce((sum, attempt) => sum + words(attempt.speech).length, 0)
-  const timedSeconds = completed.filter(attempt => attempt.seconds >= 1).reduce((sum, attempt) => sum + attempt.seconds, 0)
+  const recognisedWords = completed.reduce((sum, attempt) => sum + words(attempt.speech).length, 0)
+  const timed = completed.filter(attempt => !attempt.recordingWindow && !!attempt.speech && attempt.seconds >= 1)
+  const timedWords = timed.reduce((sum, attempt) => sum + words(attempt.speech).length, 0)
+  const timedSeconds = timed.reduce((sum, attempt) => sum + attempt.seconds, 0)
   const scoreList = completed.flatMap(attempt => attempt.evaluated ? [attempt.evaluated.score] : [])
   const score = scoreList.length ? Math.round(scoreList.reduce((sum, value) => sum + value, 0) / scoreList.length) : null
-  const hasSpeaking = completed.some(attempt => !!attempt.speech || !!attempt.recording)
+  const hasSpeaking = completed.some(attempt => !!attempt.speech || !!attempt.recorded)
   const wpm = timedSeconds >= 10 && timedWords > 0 ? Math.round(timedWords * 60 / timedSeconds) : null
   const guided = config.mode === 'shadowing' && config.approach === 'guided'
   const complete = hasSpeaking && completed.length >= planned
 
   useEffect(() => {
     const player = media.current
-    return () => { playbackId.current++; player?.pause(); void stopVoice().catch(() => {}) }
+    const stopPlayback = () => { playbackId.current++; player?.pause(); void stopVoice().catch(() => {}) }
+    const onHidden = () => { if (document.hidden) { stopPlayback(); setPlaying('') } }
+    document.addEventListener('visibilitychange', onHidden)
+    return () => { document.removeEventListener('visibilitychange', onHidden); stopPlayback() }
   }, [])
   async function playback(attempt: Attempt, recording = false) {
     const id = ++playbackId.current
@@ -85,21 +94,29 @@ export function Report({ config, attempts, planned, voices, reduced, onDone, onA
         <m.i key={index} style={{ background: colours[index % colours.length] }} initial={{ x: 0, y: 0, opacity: 0, rotate: 0 }}
           animate={{ x: (index % 8 - 3.5) * (index < 8 ? 24 : 32), y: [0, -45 - (index % 3) * 14, 46], opacity: [0, 1, 0], rotate: index * 51 }}
           transition={{ duration: 1.1, delay: .12 }} />)}</div>}
-      <m.span className="report-mark" initial={reduced ? false : { scale: .8, opacity: .45 }} animate={{ scale: 1, opacity: 1 }}><Check size={33} aria-hidden /></m.span>
+      {hasSpeaking ? <Illustration expression="celebrate" reveal /> : <m.span className="report-mark" initial={reduced ? false : { scale: .8, opacity: .45 }} animate={{ scale: 1, opacity: 1 }}><Check size={33} aria-hidden /></m.span>}
       <p>{modeInfo[config.mode].title}</p>
       <h1>{complete ? 'Session complete' : hasSpeaking ? 'Practice saved' : 'Session ended'}</h1>
       <p>{hasSpeaking ? 'You made time to use your voice today.' : 'You can start a new practice whenever you’re ready.'}</p>
     </section>
     <m.section className="report-metrics" aria-label="Session metrics" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: reduced ? 0 : .12 }}>
-      <div><small>{guided ? 'Sentences completed' : config.mode === 'interview' ? 'Questions attempted' : 'Recognised words'}</small>
-        <strong><CountUp value={config.mode === 'free' ? completed.reduce((sum, attempt) => sum + words(attempt.speech).length, 0) : completed.length} reduced={reduced} /></strong></div>
-      <div><small>{config.mode === 'shadowing' && config.approach === 'along' ? 'Recording time' : 'Est. speaking time'}</small><strong>{seconds > 0 ? <CountUp value={seconds} display={timeLabel} reduced={reduced} /> : '—'}</strong></div>
-      {(guided || config.mode === 'free') && <div><small>{guided ? 'Avg. word match' : 'Approx. words/min'}</small>
-        <strong>{guided && score !== null ? <CountUp value={score} display={value => `${value}%`} reduced={reduced} /> : !guided && wpm !== null ? <CountUp value={wpm} reduced={reduced} /> : '—'}</strong></div>}
+      <div><small>{config.mode === 'shadowing' ? 'Sentences completed' : config.mode === 'interview' ? 'Questions answered' : 'Prompts completed'}</small>
+        <strong><CountUp value={completed.length} reduced={reduced} /></strong></div>
+      <div><small>{completed.some(attempt => attempt.recordingWindow || attempt.recorded) ? 'Recorded time' : 'Est. speaking time'}</small><strong>{seconds > 0 ? <CountUp value={seconds} display={timeLabel} reduced={reduced} /> : '—'}</strong></div>
+      <div><small>Recognised words</small><strong>{recognisedWords ? <CountUp value={recognisedWords} reduced={reduced} /> : '—'}</strong></div>
+      {score !== null && <div><small>Avg. word match</small><strong><CountUp value={score} display={value => `${value}%`} reduced={reduced} /></strong></div>}
+      {wpm !== null && <div><small>Est. words/min</small><strong><CountUp value={wpm} reduced={reduced} /></strong></div>}
     </m.section>
-    <div className="report-actions"><Button className="primary" onClick={onDone}>Done</Button><Button className="secondary" onClick={onAgain}><RotateCcw size={17} aria-hidden /> Practise again</Button></div>
+    <div className="report-actions">
+      <Button className="secondary" onClick={onAgain}><RotateCcw size={17} aria-hidden /> Practise again</Button>
+      <Button className="secondary" onClick={onNew}>Start a new lesson <ArrowRight size={17} aria-hidden /></Button>
+      <Button className="primary" onClick={onDone}>Done</Button>
+    </div>
+    {coach.feedback && coach.endpoint && coach.token && recognisedWords > 0 && <Suspense fallback={<p className="supporting" role="status">Opening AI feedback…</p>}>
+      <CoachFeedback coach={coach} mode={config.mode} name={name} attempts={attempts} />
+    </Suspense>}
     <section className="section"><h2>{guided ? 'Sentence review' : config.mode === 'free' ? 'Your transcript' : 'Review your practice'}</h2>
-      <p className="supporting">{guided ? 'Word match compares your recognised transcript with the reference. This measures which words were recognised.' : 'Transcripts are temporary. AI grammar and meaning feedback are planned for Phase 2.'}</p>
+      <p className="supporting">{guided ? 'Word match compares your recognised transcript with the reference. This measures which words were recognised.' : 'Transcripts are temporary. Review the words the recogniser captured.'}</p>
       {!attempts.length && <p className="supporting">No attempts were captured.</p>}
       {attempts.map((attempt, index) => <article className="card review-card" key={attempt.item.id}>
         <header><h3>{index + 1}. {attempt.item.text}</h3>{config.mode === 'shadowing' && <Button className="icon-button" aria-label="Play reference" disabled={!native} onClick={() => void playback(attempt)}><Volume2 size={19} aria-hidden /></Button>}</header>
@@ -113,6 +130,7 @@ export function Report({ config, attempts, planned, voices, reduced, onDone, onA
           </div>
           <p className="supporting">− Missing · + Additional · → Recognised as</p>
         </> : guided && <p className="supporting">{attempt.skipped ? 'Skipped · unevaluated' : 'No recognised words · unevaluated'}</p>}
+        {guided && attempt.speech && <details><summary>Recognised wording</summary><p className="transcript">{attempt.speech}</p></details>}
         {config.mode !== 'shadowing' && <p className="transcript">{attempt.speech || (attempt.skipped ? 'Skipped' : 'No transcript captured.')}</p>}
         {'outline' in attempt.item && attempt.item.outline && <details><summary>Reference answer outline</summary><p>{attempt.item.outline}</p></details>}
         {'sourceUrl' in attempt.item && attempt.item.sourceUrl && <a className="source-link" href={attempt.item.sourceUrl} target="_blank" rel="noreferrer">Tatoeba · {attempt.item.contributor} · {attempt.item.license}</a>}

@@ -1,10 +1,13 @@
-import { useEffect, useRef, useState } from 'react'
-import { Check, Headphones, Mic, Play, SlidersHorizontal, Trash2, UserRound } from 'lucide-react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { Check, Headphones, Mic, Play, SlidersHorizontal, Sparkles, Trash2, UserRound } from 'lucide-react'
 import { Button, Heading, Sheet } from '../components/ui'
+import { developerCredit } from '../components/Welcome'
 import { topics } from '../data/content'
 import { native, say, stopVoice, type Voice } from '../services/audio'
 import { speechStatus } from '../services/speech'
 import type { Settings as Preferences } from '../services/storage'
+
+const CoachSettings = lazy(() => import('./CoachSettings'))
 
 export const rates = [{ value: .8, label: 'Slow' }, { value: 1, label: 'Normal' }, { value: 1.2, label: 'Faster' }]
 const englishNames: Record<string, string> = {
@@ -22,6 +25,7 @@ export function Settings({ settings, onChange, onClear, voices, onBackDialog }: 
   const [confirm, setConfirm] = useState(false)
   const [message, setMessage] = useState('')
   const [preview, setPreview] = useState(false)
+  const [aiOpen, setAiOpen] = useState(false)
   const previewId = useRef(0)
   const locale = settings.locale
   useEffect(() => {
@@ -73,7 +77,7 @@ export function Settings({ settings, onChange, onClear, voices, onBackDialog }: 
       {!native && <p className="supporting">System voices are available in the Android app.</p>}
       <p className="supporting" role="status">{message}</p>
       {renderToggle('subtitles', 'Show shadowing subtitles')}
-      {renderToggle('auto', 'Advance automatically', 'Move to the next sentence or interview question after a successful attempt.')}
+      <details><summary>Advanced practice defaults</summary>{renderToggle('auto', 'Advance automatically', 'Move to the next sentence or interview question after a successful attempt.')}</details>
     </section>
     <section className="card settings-section"><h2><Mic size={20} aria-hidden /> Microphone</h2>
       <dl className="status-list"><div><dt>Permission</dt><dd>{status?.permission === 'prompt-with-rationale' ? 'Permission needed' : status?.permission === 'prompt' ? 'Ask on first use' : status?.permission ?? 'Checking…'}</dd></div>
@@ -88,12 +92,21 @@ export function Settings({ settings, onChange, onClear, voices, onBackDialog }: 
       {renderToggle('haptics', 'Haptic feedback')}
       {renderToggle('reduced', 'Reduce motion')}
     </section>
+    <section className="card settings-section"><h2><Sparkles size={20} aria-hidden /> AI coach</h2>
+      <details onToggle={event => setAiOpen(event.currentTarget.open)}>
+        <summary>{settings.coach.endpoint && settings.coach.token ? 'Manage AI connection' : 'Connect an AI coach'}</summary>
+        {aiOpen && <Suspense fallback={<p className="supporting" role="status">Opening AI settings…</p>}>
+          <CoachSettings coach={settings.coach} onSave={coach => onChange({ coach })} />
+        </Suspense>}
+      </details>
+    </section>
     <section className="card settings-section"><h2><Trash2 size={20} aria-hidden /> Local data</h2>
       <Button className="danger" onClick={() => setConfirm(true)}>Clear local progress</Button>
       <p className="supporting" role="status">{message === 'Progress cleared.' ? message : ''}</p>
       <details><summary>Lesson sources</summary><p className="supporting">The library includes Tatoeba sentences released under CC0 1.0. Contributor names and sentence links appear in each guided report.</p>
         <a href="https://tatoeba.org/en/downloads" target="_blank" rel="noreferrer">Tatoeba source and license information</a></details>
     </section>
+    <p className="supporting developer-credit">{developerCredit}</p>
     {confirm && <Sheet title="Clear local progress?" onClose={() => setConfirm(false)}>
       <p className="sheet-note">This resets your speaking time, session history and streak on this device.</p>
       <div className="dialog-actions"><Button className="secondary" onClick={() => setConfirm(false)}>Cancel</Button>

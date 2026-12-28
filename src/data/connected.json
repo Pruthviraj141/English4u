@@ -1,0 +1,49 @@
+[
+  {"id":"work-clarify","topic":"workplace","difficulty":"beginner","lines":[
+    ["I wanted to ask you about something.","ask-to-clarify"],
+    ["I have a few questions about the new task.","ask-to-clarify"],
+    ["Could you explain what needs to be completed first?","ask-to-clarify"],
+    ["I think I understand the main requirement now.","confirm-understanding"],
+    ["I’ll start with that and let you know if I run into any problems.","confirm-next-step"]
+  ]},
+  {"id":"friends-weekend","topic":"friends","difficulty":"intermediate","lines":[
+    ["Actually, what I meant was Sunday afternoon.","clarify"],
+    ["I would rather meet near the station than cross town in the rain.","state-preference"],
+    ["The main reason is that the last train leaves earlier on Sundays.","give-a-reason"],
+    ["It depends on the situation, but I can stay late if someone else is driving back with me.","qualify-an-answer"]
+  ]},
+  {"id":"travel-change","topic":"travel","difficulty":"intermediate","lines":[
+    ["Actually, what I meant was the earlier train.","clarify"],
+    ["I would rather change trains here than wait at the airport for two hours.","state-preference"],
+    ["As far as I understand, this ticket also covers the connecting bus.","check-understanding"],
+    ["The main reason I’m asking is that I need enough time to collect my bag before the desk closes.","give-a-reason"]
+  ]},
+  {"id":"tech-handover","topic":"technology","difficulty":"intermediate","lines":[
+    ["Could you walk me through the setup?","ask-for-a-walkthrough"],
+    ["As far as I understand, we only need to change the shared settings.","check-understanding"],
+    ["Let me think about that for a moment before I restart it.","take-time-to-think"],
+    ["I haven’t had much experience with this tool, so I’d like to watch you do it once before I try.","describe-experience"]
+  ]},
+  {"id":"project-decision","topic":"workplace","difficulty":"advanced","lines":[
+    ["From my point of view, this is manageable.","express-a-view"],
+    ["It depends on the situation, but I would rather check the figures first.","state-preference"],
+    ["Could you walk me through what changed between the first estimate and the one you shared with the team this morning?","ask-for-a-walkthrough"],
+    ["What I learned from that experience was to check the assumptions with the people who would actually do the work.","reflect-on-experience"]
+  ]},
+  {"id":"interview-project","topic":"hr","difficulty":"advanced","lines":[
+    ["Let me think about that for a moment.","take-time-to-think"],
+    ["I haven’t had much experience with that framework, but I used something similar.","describe-experience"],
+    ["From my point of view, the best decision we made was to test the basic idea with users before committing to a design.","express-a-view"],
+    ["What I learned from that experience was how to explain the risks clearly even when I didn’t yet have all the answers.","reflect-on-experience"]
+  ]},
+  {"id":"study-feedback","topic":"college","difficulty":"intermediate","lines":[
+    ["Could you walk me through your comments?","ask-for-a-walkthrough"],
+    ["Actually, what I meant was that I needed feedback on the introduction first.","clarify"],
+    ["The main reason is that I want to check whether the argument makes sense before I spend time rewriting each paragraph.","give-a-reason"]
+  ]},
+  {"id":"opinion-tradeoff","topic":"opinions","difficulty":"advanced","lines":[
+    ["It depends on who’s using it.","qualify-an-answer"],
+    ["From my point of view, reliability matters more than speed in this case.","express-a-view"],
+    ["Let me think about that for a moment, because I’d probably choose differently if the cost were the same for both options.","take-time-to-think"]
+  ]}
+]

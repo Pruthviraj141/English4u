@@ -17,6 +17,8 @@ export interface Settings {
   network: boolean
   locale: string
   interests: string[]
+  practiceVersion: number
+  coach: { endpoint: string; token: string; feedback: boolean; transcription: boolean }
 }
 export interface SessionConfig extends Filters {
   minutes: number
@@ -26,6 +28,10 @@ export interface SessionConfig extends Filters {
   rate: number
   subtitles: boolean
   auto: boolean
+  narrate?: boolean
+  replay?: boolean
+  durationMode?: 'time' | 'count'
+  customTopic?: string
 }
 export interface Aggregate {
   id: string
@@ -38,9 +44,11 @@ export interface Aggregate {
   score?: number
 }
 export const defaults: Settings = {
-  name: '', goal: 5, minutes: 5, voice: '', rate: 1, subtitles: true, auto: false,
+  name: '', goal: 5, minutes: 5, voice: '', rate: 1, subtitles: true, auto: true,
   theme: 'system', haptics: true, reduced: false, network: false, locale: 'en-IN',
   interests: ['everyday', 'technology', 'workplace'],
+  practiceVersion: 2,
+  coach: { endpoint: '', token: '', feedback: false, transcription: false },
 }
 export const dayKey = (date = new Date()) =>
   [date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0')].join('-')

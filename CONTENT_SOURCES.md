@@ -16,3 +16,7 @@ To prepare a future selection, give `scripts/prepare_corpus.py` the compressed o
 - [VOA Learning English](https://learningenglish.voanews.com/) and [American English Everyday Conversations](https://americanenglish.state.gov/resources/everyday-conversations-learning-american-english) informed the range of everyday scenarios. No source text or audio from these resources is bundled.
 - The [Council of Europe CEFR framework](https://www.coe.int/en/web/common-european-framework-reference-languages) informed how the situations progress from familiar requests to explanations and trade-offs.
 - The [shadowing study](https://www.tandfonline.com/doi/full/10.1080/29984475.2025.2546827) informed the addition of guided repetition and speaking alongside a reference. Independent prompts provide practice generating original answers.
+
+Phase 2 adds 31 original examples in connected conversation sequences, stored separately in `src/data/connected.json`. The original Phase 1 corpus and prompts remain intact. Optional custom lessons are generated for a single session and do not change the packaged dataset.
+
+The connected sequences apply research on [repeating oral tasks](https://www.cambridge.org/core/journals/studies-in-second-language-acquisition/article/abs/task-repetition-and-second-language-speech-processing/0EA95A4C7D9E90CD2AB30043F84A4635). Learners can practise clarification, preferences and giving reasons in multiple settings.

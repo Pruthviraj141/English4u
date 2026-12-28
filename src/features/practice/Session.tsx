@@ -1,78 +1,104 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { App as NativeApp } from '@capacitor/app'
 import { ArrowLeft, ArrowRight, AudioLines, Check, Headphones, Lightbulb, Mic, Pause, Play, RotateCcw, SkipForward, Volume2 } from 'lucide-react'
 import { m } from 'motion/react'
+import { Illustration } from '../../components/Illustration'
 import { Button, IconButton, Sheet, modeInfo, spring } from '../../components/ui'
-import { topics, type Sentence, type Prompt } from '../../data/content'
-import { align } from '../../lib/scoring'
-import { beginRecording, cancelRecording, endRecording, native, say, stopVoice, type Voice } from '../../services/audio'
-import { listen, prepareSpeech, type Capture } from '../../services/speech'
+import { topics, type LessonItem } from '../../data/content'
+import { align, words } from '../../lib/scoring'
+import { beginRecording, cancelRecording, endRecording, native, prepareRecording, recordingLevel, say, stopVoice, type Voice } from '../../services/audio'
+import { listen, NoSpeech, prepareSpeech, type Capture } from '../../services/speech'
 import { dayKey, tap, timeLabel, type Aggregate, type SessionConfig, type Settings } from '../../services/storage'
 import { Report, type Attempt } from '../reports/Report'
 import { nextStage, type Stage } from './state'
 
 const stageCopy: Record<Stage, string> = {
-  ready: 'Ready when you are', playing: 'Narrator speaking', preparing: 'Preparing microphone…',
-  listening: 'Listening', processing: 'Preparing your result…', paused: 'Practice paused',
-  review: 'Attempt captured', completed: 'Session complete', error: 'Ready to try again?',
+  countdown: 'Get ready', ready: 'Ready when you are', playing: 'Listen', preparing: 'Your turn',
+  listening: 'Listening…', processing: 'Capturing your answer…', paused: 'Practice paused',
+  review: 'Great, keep going', completed: 'Session complete', error: 'Try again when you’re ready',
 }
-type Item = Sentence | Prompt
+const activeStages: Stage[] = ['countdown', 'playing', 'preparing', 'listening', 'processing']
 
-export function Session({ id, config, items, settings, voices, parked, onPark, onClose, onAgain, onComplete, setBack }: {
-  id: string; config: SessionConfig; items: Item[]; settings: Settings; voices: Voice[]; parked: boolean
-  onPark: () => void; onClose: () => void; onAgain: () => void
+export function Session({ id, config, items, settings, voices, parked, onPark, onClose, onAgain, onNew, onComplete, setBack }: {
+  id: string; config: SessionConfig; items: LessonItem[]; settings: Settings; voices: Voice[]; parked: boolean
+  onPark: () => void; onClose: () => void; onAgain: () => void; onNew: () => void
   onComplete: (entry: Aggregate) => void; setBack: (handler: (() => void) | null) => void
 }) {
   const [stage, setStage] = useState<Stage>('ready')
-  const stageRef = useRef<Stage>('ready')
   const [index, setIndex] = useState(0)
   const [attempts, setAttempts] = useState<Attempt[]>([])
   const [pending, setPending] = useState<Attempt | null>(null)
   const [error, setError] = useState('')
   const [exit, setExit] = useState(false)
   const [remaining, setRemaining] = useState(config.minutes * 60)
-  const [spoken, setSpoken] = useState('')
+  const [wordCount, setWordCount] = useState(0)
+  const [nativeOverride, setNativeOverride] = useState(false)
+  const stageRef = useRef<Stage>('ready')
   const attemptsRef = useRef<Attempt[]>([])
-  const remainingRef = useRef(config.minutes * 60)
-  const segmentStarted = useRef(0)
-  const promptSpeech = useRef('')
-  const promptSeconds = useRef(0)
   const pendingRef = useRef<Attempt | null>(null)
   const indexRef = useRef(0)
+  const remainingRef = useRef(config.minutes * 60)
+  const turnClock = useRef<number | null>(null)
+  const promptSpeech = useRef('')
+  const promptSeconds = useRef(0)
+  const narratorDone = useRef(false)
+  const countedDown = useRef(false)
+  const nativeOffline = useRef<boolean | undefined>(undefined)
+  const recordingAllowed = useRef(false)
+  const preflight = useRef<Promise<void> | null>(null)
+  const requestingPermission = useRef(false)
   const operation = useRef(0)
   const capture = useRef<Capture | null>(null)
   const recorderStart = useRef<Promise<void> | null>(null)
+  const recorderEnd = useRef<ReturnType<typeof endRecording> | null>(null)
   const recording = useRef(false)
+  const finishRecording = useRef<(() => void) | null>(null)
+  const finishRequested = useRef(false)
+  const cancelMeter = useRef<(() => void) | null>(null)
+  const cancelDelay = useRef<(() => void) | null>(null)
+  const upload = useRef<AbortController | null>(null)
   const stopping = useRef<Promise<unknown>>(Promise.resolve())
   const urls = useRef(new Set<string>())
   const level = useRef<HTMLSpanElement>(null)
+  const reenter = useRef<() => void>(() => {})
   const shadow = config.mode === 'shadowing'
   const along = shadow && config.approach === 'along'
+  const cloud = !along && !nativeOverride && settings.coach.transcription && !!settings.coach.endpoint && !!settings.coach.token
   const item = items[index]
+
   const move = useCallback((next: Stage) => {
     const updated = nextStage(stageRef.current, next)
     stageRef.current = updated
     setStage(updated)
   }, [])
   const settleClock = useCallback(() => {
-    if (!segmentStarted.current) return
-    remainingRef.current = Math.max(0, remainingRef.current - (performance.now() - segmentStarted.current) / 1000)
-    segmentStarted.current = 0
+    if (turnClock.current === null) return
+    remainingRef.current = Math.max(0, remainingRef.current - (performance.now() - turnClock.current) / 1000)
+    turnClock.current = null
     setRemaining(Math.ceil(remainingRef.current))
   }, [])
   const stop = useCallback(() => {
     operation.current++
+    cancelDelay.current?.()
+    cancelMeter.current?.()
+    upload.current?.abort()
+    upload.current = null
     const active = capture.current
     const starting = recorderStart.current
+    const ending = recorderEnd.current
     const mic = recording.current
+    finishRecording.current?.()
     capture.current = null
     recorderStart.current = null
+    recorderEnd.current = null
     recording.current = false
+    if (level.current) level.current.style.setProperty('--input-level', '0')
     settleClock()
     stopping.current = Promise.allSettled([
       stopping.current,
       stopVoice(),
       active?.cancel(),
-      starting || mic ? Promise.resolve(starting).catch(() => {}).then(cancelRecording) : undefined,
+      ending ?? (starting || mic ? Promise.resolve(starting).catch(() => {}).then(cancelRecording) : undefined),
     ])
   }, [settleClock])
   const pause = useCallback(() => {
@@ -80,26 +106,35 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
     stop()
     move('paused')
   }, [move, stop])
+
   useEffect(() => {
-    const onHidden = () => { if (document.hidden && ['playing', 'preparing', 'listening', 'processing'].includes(stageRef.current)) pause() }
+    const suspend = () => {
+      if (!requestingPermission.current && (activeStages.includes(stageRef.current) || stageRef.current === 'review')) pause()
+    }
+    const onHidden = () => { if (document.hidden) suspend() }
+    const listener = native ? NativeApp.addListener('appStateChange', ({ isActive }) => { if (!isActive) suspend() }) : undefined
     const activeUrls = urls.current
     document.addEventListener('visibilitychange', onHidden)
     return () => {
       document.removeEventListener('visibilitychange', onHidden)
+      void listener?.then(handle => handle.remove()).catch(() => {})
       stop()
       activeUrls.forEach(URL.revokeObjectURL)
       activeUrls.clear()
     }
   }, [pause, stop])
-
   useEffect(() => {
-    if (shadow || stage !== 'listening') return
+    if (parked) return
+    const start = setTimeout(() => reenter.current(), 0)
+    return () => clearTimeout(start)
+  }, [parked])
+  useEffect(() => {
+    if (shadow || !activeStages.includes(stage)) return
     const tick = setInterval(() => {
-      if (segmentStarted.current) setRemaining(Math.max(0, Math.ceil(remainingRef.current - (performance.now() - segmentStarted.current) / 1000)))
+      if (turnClock.current !== null) setRemaining(Math.max(0, Math.ceil(remainingRef.current - (performance.now() - turnClock.current) / 1000)))
     }, 250)
     return () => clearInterval(tick)
   }, [stage, shadow])
-
   useEffect(() => {
     if (parked) return
     setBack(() => {
@@ -110,118 +145,265 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
     return () => setBack(null)
   }, [setBack, parked, exit, pause, onClose])
 
+  function delay(milliseconds: number) {
+    return new Promise<void>(resolve => {
+      const done = () => {
+        clearTimeout(timeout)
+        cancelDelay.current = null
+        resolve()
+      }
+      const timeout = setTimeout(done, milliseconds)
+      cancelDelay.current = done
+    })
+  }
   function resetTurn() {
     promptSpeech.current = ''
     promptSeconds.current = 0
     pendingRef.current = null
     remainingRef.current = config.minutes * 60
+    narratorDone.current = false
     setPending(null)
     setRemaining(config.minutes * 60)
-    setSpoken('')
+    setWordCount(0)
     setError('')
   }
-
   function finishSession(results: Attempt[]) {
     if (stageRef.current === 'completed') return
     stop()
     move('completed')
     setExit(false)
     setAttempts(results)
-    const practiced = results.filter(result => !result.skipped && (result.speech || result.recording))
-    if (practiced.length) {
-      const scores = practiced.flatMap(result => result.evaluated ? [result.evaluated.score] : [])
-      onComplete({
-        id, mode: config.mode, date: dayKey(), planned: items.length, completed: practiced.length, finished: practiced.length === items.length,
-        seconds: practiced.reduce((sum, result) => sum + result.seconds, 0),
-        ...(scores.length ? { score: Math.round(scores.reduce((sum, value) => sum + value, 0) / scores.length) } : {}),
-      })
-      tap(settings.haptics)
-    }
+    const practiced = results.filter(result => !result.skipped && (result.speech || result.recorded))
+    if (!practiced.length) return
+    const scores = practiced.flatMap(result => result.evaluated ? [result.evaluated.score] : [])
+    onComplete({
+      id, mode: config.mode, date: dayKey(), planned: items.length, completed: practiced.length, finished: practiced.length === items.length,
+      seconds: practiced.reduce((sum, result) => sum + result.seconds, 0),
+      ...(scores.length ? { score: Math.round(scores.reduce((sum, value) => sum + value, 0) / scores.length) } : {}),
+    })
+    tap(settings.haptics)
   }
-
-  function advance(result: Attempt) {
+  function forgetRecording(result: Attempt | null) {
+    if (!result?.recording) return
+    URL.revokeObjectURL(result.recording)
+    urls.current.delete(result.recording)
+    result.recording = undefined
+  }
+  function advance(result: Attempt, continueAutomatically = config.auto || config.mode === 'free') {
     if (stageRef.current === 'completed' || items[indexRef.current].id !== result.item.id) return
-    stop()
     const updated = [...attemptsRef.current, result]
     attemptsRef.current = updated
     if (indexRef.current + 1 >= items.length) { finishSession(updated); return }
+    stop()
     indexRef.current++
     setIndex(indexRef.current)
     resetTurn()
     move('ready')
-    if (config.auto && !result.skipped) void run(items[indexRef.current])
+    if (continueAutomatically) void run(items[indexRef.current])
   }
-
-  function accept(result: Attempt) {
+  async function confirm(result: Attempt) {
+    settleClock()
     pendingRef.current = result
     setPending(result)
     move('review')
-    if (config.auto || config.mode === 'free') advance(result)
+    if (!config.auto && config.mode !== 'free') return
+    const token = operation.current
+    await delay(380)
+    if (operation.current === token && stageRef.current === 'review') advance(result)
   }
-
-  async function run(turn: Item, narrationOnly = false) {
+  const attemptFor = (turn: LessonItem): Attempt => ({
+    item: turn, speech: promptSpeech.current, seconds: promptSeconds.current, evaluated: null,
+  })
+  function secondsLeft() {
+    const elapsed = turnClock.current === null ? 0 : (performance.now() - turnClock.current) / 1000
+    return Math.max(0, remainingRef.current - elapsed)
+  }
+  async function prepare(useCloud: boolean) {
+    if (useCloud || along ? recordingAllowed.current : nativeOffline.current !== undefined) return
+    if (!preflight.current) {
+      requestingPermission.current = true
+      preflight.current = (useCloud || along
+        ? prepareRecording().then(() => { recordingAllowed.current = true })
+        : prepareSpeech(settings.locale, settings.network).then(offline => { nativeOffline.current = offline }))
+        .finally(() => { requestingPermission.current = false; preflight.current = null })
+    }
+    await preflight.current
+  }
+  async function recordTurn(turn: LessonItem, useCloud: boolean, valid: () => boolean) {
+    recorderStart.current = beginRecording(useCloud)
+    await recorderStart.current
+    if (!valid()) return
+    recorderStart.current = null
+    recording.current = true
+    let samples = 0
+    let audibleSamples = 0
+    let timer: ReturnType<typeof setTimeout>
+    let metering = true
+    const meter = async () => {
+      try {
+        const { value } = await recordingLevel()
+        if (!metering || !valid()) return
+        samples++
+        if (value >= .006) audibleSamples++
+        level.current?.style.setProperty('--input-level', String(Math.sqrt(value)))
+        timer = setTimeout(() => void meter(), 180)
+      } catch {
+        // The recording status still works if audio levels are unavailable.
+      }
+    }
+    const stopMeter = () => {
+      metering = false
+      clearTimeout(timer)
+      if (cancelMeter.current === stopMeter) cancelMeter.current = null
+    }
+    cancelMeter.current = stopMeter
+    void meter()
+    try {
+      if (along) {
+        move('playing')
+        await say(turn.text, voices, config.voice, config.rate)
+      } else {
+        if (!shadow && turnClock.current === null) turnClock.current = performance.now()
+        move('listening')
+        await new Promise<void>(resolve => {
+          const done = () => {
+            clearTimeout(timeout)
+            finishRecording.current = null
+            resolve()
+          }
+          const timeout = setTimeout(done, (shadow ? 25 : Math.min(60, secondsLeft())) * 1000)
+          finishRecording.current = done
+        })
+      }
+    } finally {
+      stopMeter()
+    }
+    if (!valid()) return
+    move('processing')
+    recorderEnd.current = endRecording()
+    const data = await recorderEnd.current
+    if (!valid()) return
+    recorderEnd.current = null
+    recording.current = false
+    settleClock()
+    if (!useCloud) {
+      const url = URL.createObjectURL(data.blob)
+      urls.current.add(url)
+      await confirm({ item: turn, speech: '', seconds: data.seconds, recording: url, recorded: true, evaluated: null })
+      return
+    }
+    if (data.seconds < 10) throw new Error('Cloud transcription needs at least 10 seconds of recording. For shorter replies, use Android recognition.')
+    if (samples >= 10 && audibleSamples < 2) throw new NoSpeech()
+    const controller = new AbortController()
+    upload.current = controller
+    const { transcribe } = await import('../../services/coach')
+    if (!valid()) return
+    const text = await transcribe(settings.coach, data.blob, data.seconds, controller.signal)
+    if (!valid()) return
+    upload.current = null
+    if (!text) throw new NoSpeech()
+    await confirm({ item: turn, speech: text, seconds: data.seconds, recordingWindow: true, evaluated: shadow ? align(turn.text, text) : null })
+  }
+  async function run(turn: LessonItem, replayOnly = false, forceNative = false) {
     if (!['ready', 'error', 'paused', 'review'].includes(stageRef.current)) return
     const previous = stageRef.current
     const token = ++operation.current
     const valid = () => operation.current === token
+    const useCloud = cloud && !forceNative
     const meter = (value: number) => { if (valid()) level.current?.style.setProperty('--input-level', String(value)) }
     setError('')
-    if (!narrationOnly) { pendingRef.current = null; setPending(null) }
-    move(shadow && !along || narrationOnly ? 'playing' : 'preparing')
-    tap(settings.haptics)
+    finishRequested.current = false
+    if (!replayOnly) {
+      forgetRecording(pendingRef.current)
+      pendingRef.current = null
+      setPending(null)
+    }
+    move(replayOnly ? 'playing' : 'preparing')
     try {
       await stopping.current
       if (!valid()) return
-      if (!native) throw new Error('Narration and microphone capture are available in the Android app.')
-      if (narrationOnly || (shadow && !along)) {
+      if (!native) throw new Error('Open the Android app to use narration and the microphone.')
+      if (replayOnly) {
         await say(turn.text, voices, config.voice, config.rate)
+        if (valid()) move(previous === 'review' ? 'review' : 'ready')
+        return
+      }
+      await prepare(useCloud)
+      if (!valid()) return
+      if (document.hidden || !(await NativeApp.getState()).isActive) { if (valid()) pause(); return }
+      if (!valid()) return
+      if (!countedDown.current) {
+        move('countdown')
+        await delay(850)
         if (!valid()) return
-        if (narrationOnly) { move(previous === 'review' ? 'review' : 'ready'); return }
+        countedDown.current = true
         move('preparing')
       }
-      if (along) {
-        recorderStart.current = beginRecording(valid)
-        await recorderStart.current
-        if (!valid()) return
-        recorderStart.current = null
-        recording.current = true
+      if (!along && (shadow || (config.narrate && !narratorDone.current))) {
         move('playing')
         await say(turn.text, voices, config.voice, config.rate)
         if (!valid()) return
-        move('processing')
-        const data = await endRecording()
-        if (!valid()) { URL.revokeObjectURL(data.url); return }
-        recording.current = false
-        urls.current.add(data.url)
-        accept({ item: turn, speech: '', seconds: data.seconds, recording: data.url, evaluated: null })
-        return
+        narratorDone.current = true
+        move('preparing')
       }
-      const offline = await prepareSpeech(settings.locale, settings.network)
-      if (!valid()) return
-      const speechLimit = shadow ? 25 : Math.min(50, Math.max(1, Math.ceil(remainingRef.current)))
-      const currentCapture = listen(settings.locale, offline, speechLimit, () => {
-        if (!valid()) return
-        if (!shadow) segmentStarted.current = performance.now()
-        move('listening')
-      }, meter)
-      capture.current = currentCapture
-      const result = await currentCapture.result
-      if (!valid()) return
-      capture.current = null
-      settleClock()
-      if (!result.text) throw new Error('No speech was recognised. Try again when you’re ready.')
-      if (shadow) {
-        move('processing')
-        accept({ item: turn, speech: result.text, seconds: result.seconds, evaluated: align(turn.text, result.text) })
-      } else {
-        promptSpeech.current = [promptSpeech.current, result.text].filter(Boolean).join(' ')
-        promptSeconds.current += result.seconds
-        setSpoken(promptSpeech.current)
-        if (stageRef.current === 'processing' || remainingRef.current <= 1) {
-          accept({ item: turn, speech: promptSpeech.current, seconds: promptSeconds.current, evaluated: null })
-        } else {
-          move('ready')
+      if (along || useCloud) { await recordTurn(turn, useCloud, valid); return }
+
+      let silent = 0
+      while (valid()) {
+        if (finishRequested.current || (!shadow && secondsLeft() < .5)) {
+          if (promptSpeech.current) { await confirm(attemptFor(turn)); return }
+          throw new NoSpeech()
         }
+        const turns = 'wordCount' in turn ? turn.wordCount : 0
+        const limit = shadow ? Math.max(16, Math.min(36, 12 + turns)) : Math.max(1, Math.min(45, secondsLeft()))
+        move('preparing')
+        const current = listen(settings.locale, nativeOffline.current === true, limit, () => {
+          if (!valid() || finishRequested.current) return
+          if (!shadow && turnClock.current === null) turnClock.current = performance.now()
+          move('listening')
+        }, meter, shadow ? 0 : 1800)
+        capture.current = current
+        try {
+          const result = await current.result
+          if (!valid()) return
+          capture.current = null
+          if (shadow) {
+            move('processing')
+            await confirm({ item: turn, speech: result.text, seconds: result.seconds, evaluated: align(turn.text, result.text) })
+            return
+          }
+          silent = 0
+          promptSpeech.current = [promptSpeech.current, result.text].filter(Boolean).join(' ')
+          promptSeconds.current += result.seconds
+          setWordCount(words(promptSpeech.current).length)
+        } catch (failure) {
+          if (!valid()) return
+          capture.current = null
+          if (!(failure instanceof NoSpeech)) throw failure
+          if (finishRequested.current || (!shadow && secondsLeft() < .5)) {
+            if (promptSpeech.current) { await confirm(attemptFor(turn)); return }
+            throw failure
+          }
+          silent++
+          if (silent >= 2) {
+            if (config.mode === 'interview' && promptSpeech.current) { await confirm(attemptFor(turn)); return }
+            pause()
+            setError(promptSpeech.current ? 'Take your time. Resume when you’re ready to continue.' : 'We didn’t catch a reply. Resume to try again.')
+            return
+          }
+          if (shadow) {
+            move('preparing')
+            setError('Let’s hear that once more.')
+            await delay(330)
+            if (!valid()) return
+            move('playing')
+            await say(turn.text, voices, config.voice, config.rate)
+            if (!valid()) return
+            setError('')
+            move('preparing')
+          }
+        }
+        if (finishRequested.current && promptSpeech.current) { await confirm(attemptFor(turn)); return }
       }
     } catch (failure) {
       if (!valid()) return
@@ -232,19 +414,31 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
   }
 
   function finishPrompt() {
-    if (stageRef.current === 'listening' && capture.current) {
-      move('processing')
-      capture.current.finish()
-    } else if (promptSpeech.current) {
-      accept({ item, speech: promptSpeech.current, seconds: promptSeconds.current, evaluated: null })
+    if (stageRef.current === 'listening') {
+      if (finishRecording.current) { finishRecording.current(); return }
+      if (capture.current && !shadow) {
+        finishRequested.current = true
+        move('processing')
+        capture.current.finish()
+        return
+      }
+    }
+    if (promptSpeech.current) {
+      stop()
+      void confirm(attemptFor(item))
     }
   }
 
   function resume() {
-    if (pendingRef.current) move('review')
-    else move('ready')
+    if (pendingRef.current) {
+      move('review')
+      void confirm(pendingRef.current)
+      return
+    }
+    void run(items[indexRef.current])
   }
-  const busy = ['playing', 'preparing', 'listening', 'processing'].includes(stage)
+  reenter.current = resume
+  const busy = activeStages.includes(stage)
   const accent = modeInfo[config.mode].accent
   const topic = topics.find(entry => entry.id === item.topic)
   const leave = () => { pause(); setExit(true) }
@@ -252,16 +446,16 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
   const dot = stage === 'listening' || (along && stage === 'playing')
 
   return <section className={`session-view session-${accent}`} hidden={parked}>
-    {stage === 'completed' ? <Report config={config} attempts={attempts} planned={items.length} voices={voices}
-      reduced={settings.reduced} onDone={onClose} onAgain={onAgain} /> : <>
+    {stage === 'completed' ? <Report config={config} attempts={attempts} planned={items.length} voices={voices} coach={settings.coach} name={settings.name}
+      reduced={settings.reduced} onDone={onClose} onAgain={onAgain} onNew={onNew} /> : <>
       <header className="session-header"><IconButton label="Leave practice" onClick={leave}><ArrowLeft size={23} aria-hidden /></IconButton>
-        <div><strong>{modeInfo[config.mode].title}</strong><small>{topic?.short}</small></div>
-        <span>{index + 1}/{items.length}</span>
+        <div><strong>{modeInfo[config.mode].title}</strong><small>{topic?.short ?? (config.topic === 'custom' ? 'Custom topic' : '')}</small></div>
+        <span aria-label={`Exercise ${index + 1} of ${items.length}`}>{index + 1}/{items.length}</span>
       </header>
       <div className="unit-track" aria-hidden>{items.map((entry, i) => <m.span key={entry.id} className={i <= index ? 'filled' : ''}
-        initial={false} animate={{ opacity: i < index ? 1 : i === index ? .73 : 1 }} />)}</div>
+        initial={false} animate={{ opacity: i === index ? .8 : 1 }} />)}</div>
       <m.div key={item.id} className="sentence-card" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: .18 }}>
-        <p>{shadow ? config.approach === 'along' ? 'Speak just behind the narrator' : 'Listen, then say it back' : config.mode === 'interview' ? 'Interview question' : 'Your speaking prompt'}</p>
+        <p>{shadow ? along ? 'Speak just behind the narrator' : 'Listen, then say it back' : config.mode === 'interview' ? 'Interview question' : 'Your speaking prompt'}</p>
         <h1>{showText ? item.text : 'Listen for the full sentence'}</h1>
         {'hint' in item && <details><summary><Lightbulb size={16} aria-hidden /> Speaking hints</summary><p>{item.hint}</p></details>}
       </m.div>
@@ -277,34 +471,44 @@ export function Session({ id, config, items, settings, voices, parked, onPark, o
               else if (stage === 'review' && pending) advance(pending)
               else void run(item)
             }}>
-            {stage === 'review' ? <Check size={37} aria-hidden /> : stage === 'paused' ? <Play size={33} fill="currentColor" aria-hidden /> :
+            {stage === 'countdown' ? <span className="countdown">1</span> : stage === 'review' ? <Check size={37} aria-hidden /> :
               stage === 'playing' ? <AudioLines size={39} aria-hidden /> : stage === 'listening' ? <Mic size={38} aria-hidden /> :
-                stage === 'preparing' || stage === 'processing' ? <Pause size={32} aria-hidden /> :
-                  shadow ? <Play size={34} fill="currentColor" aria-hidden /> : <Mic size={38} aria-hidden />}
+                stage === 'processing' ? <Pause size={32} aria-hidden /> : <Play size={33} fill="currentColor" aria-hidden />}
           </m.button>
+          {stage === 'review' && <Illustration className="session-companion" expression="celebrate" reveal />}
         </div>
-        <p className="listen-state" role="status">{dot && <i aria-hidden />}{along && stage === 'playing' ? 'Recording while narrator speaks' : stage === 'ready' && spoken ? 'Segment saved. Continue or finish.' : stageCopy[stage]}</p>
-        <p className="supporting control-note">{error || (!native ? 'Open the Android app to use audio and the microphone.' : along ? 'Headphones recommended' : stage === 'listening' ? 'Speak naturally. Pause whenever you need to.' : '')}</p>
-        {spoken && <details className="live-transcript"><summary>{spoken.split(/\s+/).length} recognised words</summary><p>{spoken}</p></details>}
+        <p className="listen-state" role="status">{dot && <i aria-hidden />}{along && stage === 'playing' ? 'Speak along' : cloud && stage === 'listening' ? 'Recording for cloud transcription' : stageCopy[stage]}</p>
+        <p className="supporting control-note" role={error ? 'status' : undefined}>{error || (!native ? 'Open the Android app to practise aloud.' : along ? 'Headphones recommended' : cloud && stage === 'listening' ? 'Record for at least 10 seconds, then finish.' : wordCount ? `${wordCount} recognised words` : '')}</p>
       </div>
       <div className="session-actions">
-        {shadow && !along && <Button className="secondary" disabled={busy || stage === 'paused' || !native} onClick={() => void run(item, true)}><Volume2 size={18} aria-hidden /> Replay</Button>}
+        {shadow && !along && config.replay !== false && <Button className="secondary" disabled={!native || stage === 'countdown'}
+          onClick={() => { pause(); void run(item, !config.auto) }}><Volume2 size={18} aria-hidden /> Replay</Button>}
         {along && <span className="headphone-note"><Headphones size={20} aria-hidden /> Speak along</span>}
-        {stage === 'review' && <Button className="secondary" onClick={() => { resetTurn(); move('ready'); void run(item) }}><RotateCcw size={17} aria-hidden /> Retry</Button>}
-        <Button className="secondary" disabled={stage === 'processing'} onClick={() => {
-          if (stage === 'paused') resume()
-          else if (busy) pause()
-          else advance({ item, speech: '', seconds: 0, evaluated: null, skipped: true })
-        }}>{busy ? <Pause size={17} aria-hidden /> : <SkipForward size={17} aria-hidden />}{stage === 'paused' ? 'Resume' : busy ? 'Pause' : 'Skip'}</Button>
-        {!shadow && stage !== 'review' && <Button className="primary" disabled={stage !== 'listening' && !spoken} onClick={finishPrompt}>Finish <Check size={18} aria-hidden /></Button>}
-        {stage === 'review' && pending && <Button className="primary" onClick={() => advance(pending)}>{index + 1 >= items.length ? 'See report' : 'Next'} <ArrowRight size={17} aria-hidden /></Button>}
+        <Button className="secondary" onClick={() => stage === 'paused' ? resume() : busy || stage === 'review' ? pause() : void run(item)}>
+          {stage === 'paused' ? <Play size={16} aria-hidden /> : <Pause size={16} aria-hidden />}{stage === 'paused' ? 'Resume' : busy || stage === 'review' ? 'Pause' : 'Start'}
+        </Button>
+        <Button className="secondary" onClick={() => {
+          forgetRecording(pendingRef.current)
+          advance({ item, speech: '', seconds: 0, evaluated: null, skipped: true })
+        }}><SkipForward size={17} aria-hidden /> Skip</Button>
+        {(!shadow || cloud) && stage !== 'review' && <Button className="secondary"
+          disabled={stage === 'processing' || (stage !== 'listening' && !wordCount)} onClick={finishPrompt}>Finish answer</Button>}
+        {stage === 'review' && pending && !config.auto && <Button className="primary" onClick={() => advance(pending)}>{index + 1 >= items.length ? 'See report' : 'Next'} <ArrowRight size={17} aria-hidden /></Button>}
+        {stage === 'review' && pending && !config.auto && <Button className="secondary" onClick={() => { forgetRecording(pending); resetTurn(); move('ready'); void run(item) }}><RotateCcw size={17} aria-hidden /> Retry</Button>}
+        {stage === 'error' && cloud && <Button className="secondary" onClick={() => { setNativeOverride(true); void run(item, false, true) }}>Use Android recognition</Button>}
       </div>
+      <Button className="text-button full end-session" onClick={leave}>Finish session</Button>
     </>}
     {exit && <Sheet title="Leave this practice?" onClose={() => setExit(false)}>
-      <p className="sheet-note">Continue from Home while this app stays open, or finish with the attempts you’ve made.</p>
-      <div className="dialog-actions"><Button className="secondary" onClick={() => { setExit(false); onPark() }}>Continue later</Button>
+      <p className="sheet-note">Continue from Home while this app stays open, or finish with the attempts you’ve made. Leaving discards any temporary audio.</p>
+      <div className="dialog-actions"><Button className="secondary" onClick={() => {
+        attemptsRef.current.forEach(forgetRecording)
+        forgetRecording(pendingRef.current)
+        setExit(false)
+        onPark()
+      }}>Continue later</Button>
         <Button className="primary" onClick={() => finishSession([...attemptsRef.current, ...(pendingRef.current ? [pendingRef.current] :
-          promptSpeech.current ? [{ item, speech: promptSpeech.current, seconds: promptSeconds.current, evaluated: null }] : [])])}>Finish session</Button></div>
+          promptSpeech.current ? [attemptFor(item)] : [])])}>Finish session</Button></div>
       <Button className="text-button full" onClick={() => { setExit(false); resume() }}>Keep practising</Button>
     </Sheet>}
   </section>

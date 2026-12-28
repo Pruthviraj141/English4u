@@ -17,7 +17,7 @@
 
 
     <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">#174739</item>
+        <item name="windowSplashScreenBackground">#33851D</item>
         <item name="windowSplashScreenAnimatedIcon">@drawable/english4u_icon</item>
         <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>
     </style>
