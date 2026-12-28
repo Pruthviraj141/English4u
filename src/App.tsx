@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { App as NativeApp } from '@capacitor/app'
 import { SystemBars, SystemBarsStyle } from '@capacitor/core'
 import { Activity, House, Mic, Settings2 } from 'lucide-react'
-import { LazyMotion, MotionConfig, domAnimation } from 'motion/react'
+import { LazyMotion, MotionConfig, domLayout } from 'motion/react'
 import { Button, ScreenMotion, Sheet } from './components/ui'
 import { selectItems, type Mode } from './data/content'
 import { Configure } from './features/practice/Configure'
@@ -156,7 +156,7 @@ export default function App() {
   function resume() { setParked(false) }
   const sessionOpen = !!active && !parked
   const hasResume = !!active && parked
-  return <LazyMotion features={domAnimation} strict>
+  return <LazyMotion features={domLayout} strict>
     <MotionConfig reducedMotion={settings.reduced ? 'always' : 'user'}>
       <div className="app-shell">
         <a className="skip-link" href="#main">Skip to content</a>
