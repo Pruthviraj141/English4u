@@ -1656,13 +1656,27 @@ main {
   border: 1px solid color-mix(in srgb, var(--green) 35%, var(--mint));
 }
 
-.daily>.illustration {
+.daily-mascot {
   position: absolute;
-  right: -6px;
+  right: 8px;
   top: 50%;
-  translate: 0 -47%;
-  width: min(44%, 204px);
-  z-index: -1;
+  translate: 0 -50%;
+  width: min(33%, 138px);
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+  z-index: 0;
+  pointer-events: none;
+}
+
+.daily-mascot .illustration {
+  width: 100%;
+  max-width: 132px;
+  height: auto;
+}
+
+.daily-mascot .character-tier {
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
 }
 
 .daily-copy {
@@ -1945,8 +1959,14 @@ main {
 }
 
 @media (max-width: 360px) {
-  .daily>.illustration {
-    right: -11px;
+  .daily-mascot {
+    right: 6px;
+    width: 104px;
+  }
+
+  .daily-mascot .character-tier {
+    font-size: .63rem;
+    padding: 2px 6px;
   }
 
   .level-grid .button {
@@ -2191,14 +2211,6 @@ main {
     width: 58px;
     right: -18px;
   }
-}
-
-.daily-mascot {
-  display: grid;
-  justify-items: center;
-  gap: 5px;
-  position: relative;
-  z-index: 1;
 }
 
 .character-tier {
