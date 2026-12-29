@@ -52,10 +52,11 @@ function CountUp({ value, display = String, reduced = false }: { value: number; 
   }, [value, prefersReduced, reduced])
   return <span aria-label={display(value)}>{display(prefersReduced || reduced ? value : shown)}</span>
 }
-export function Report({ config, attempts, planned, endNotice, voices, reduced, sound = true, coach, name, journey, onDone, onAgain, onNew }: {
+export function Report({ config, attempts, planned, endNotice, voices, reduced, sound = true, coach, name, journey, onDone, onAgain, onNew, onFocusPractice }: {
   journey?: JourneyResult
   endNotice?: string
-  config: SessionConfig; attempts: Attempt[]; planned: number; voices: Voice[]; reduced: boolean; sound?: boolean; coach: Settings['coach']; name: string; onDone: () => void; onAgain: () => void; onNew: () => void
+  config: SessionConfig; attempts: Attempt[]; planned: number; voices: Voice[]; reduced: boolean; sound?: boolean; coach?: Settings['coach']; name: string; onDone: () => void; onAgain: () => void; onNew?: () => void
+  onFocusPractice: (items: (Sentence | Prompt)[]) => void
 }) {
   const reducedMotion = useReducedMotion()
   const [playing, setPlaying] = useState('')
@@ -80,6 +81,7 @@ export function Report({ config, attempts, planned, endNotice, voices, reduced, 
   const focusAttempts = rows.filter(({ attempt }) => !attempt.skipped && attempt.finalTranscript !== false &&
     attempt.evaluated && attempt.evaluated.score < 100)
   const shownAttempts = focusOnly ? focusAttempts : rows
+  const retryItems = focusAttempts.slice(0, 12).map(({ attempt }) => attempt.item)
   const guided = config.mode === 'shadowing' && config.approach === 'guided'
   const unlimited = config.mode === 'shadowing' && config.durationMode === 'unlimited'
   const complete = hasSpeaking && (unlimited || completed.length >= planned)
@@ -180,10 +182,10 @@ export function Report({ config, attempts, planned, endNotice, voices, reduced, 
       </section>}
     </> : <div className="report-actions">
       {!unlimited && <Button className="secondary" onClick={onAgain}><RotateCcw size={17} aria-hidden /> Practise again</Button>}
-      <Button className="secondary" onClick={onNew}>New lesson <ArrowRight size={17} aria-hidden /></Button>
+      {onNew && <Button className="secondary" onClick={onNew}>New lesson <ArrowRight size={17} aria-hidden /></Button>}
       <Button className="primary" onClick={onDone}>Done</Button>
     </div>}
-    {coach.feedback && coach.endpoint && coach.token && recognisedWords > 0 && <Suspense fallback={<p className="supporting" role="status">Opening AI feedback…</p>}>
+    {coach?.feedback && coach.endpoint && coach.token && recognisedWords > 0 && <Suspense fallback={<p className="supporting" role="status">Opening AI feedback…</p>}>
       <CoachFeedback coach={coach} mode={config.mode} name={name} attempts={attempts} />
     </Suspense>}
     <section className="section"><h2>{guided ? 'Sentence review' : config.mode === 'free' ? 'Your transcript' : 'Review your practice'}</h2>
@@ -194,6 +196,7 @@ export function Report({ config, attempts, planned, endNotice, voices, reduced, 
         <div className="chips">{[...new Set(focusAttempts.flatMap(({ attempt }) => attempt.evaluated!.edits
           .filter(edit => edit.kind !== 'match' && edit.expected).map(edit => edit.expected!)))].slice(0, 16)
           .map(word => <span className="word tentative" key={word}>{word}</span>)}</div>
+        <Button className="primary" onClick={() => onFocusPractice(retryItems)}>Practise {retryItems.length === 1 ? 'this sentence' : `${retryItems.length} sentences`}</Button>
         <Button className="secondary" aria-pressed={focusOnly} onClick={() => {
           playbackId.current++
           activePlayback.current = ''

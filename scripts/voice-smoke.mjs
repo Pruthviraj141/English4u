@@ -326,6 +326,13 @@ try {
   await silent.getByRole('button', { name: 'Resume practice', exact: true }).click()
   await expect(silentStage).toHaveAttribute('data-pose', 'listening')
   expect(await silent.evaluate(() => window.voiceFixture.events.filter(item => item.event === 'playing').length)).toBe(1)
+  const skipped = await silentStage.locator('h1').textContent()
+  const skippedTurn = await silent.evaluate(() => window.voiceFixture.turnId)
+  await silent.getByRole('button', { name: 'Skip', exact: true }).click()
+  await expect(silentStage.locator('h1')).not.toHaveText(skipped)
+  await expect(silentStage).toHaveAttribute('data-pose', 'listening')
+  expect(await silent.evaluate(skippedTurn => window.voiceFixture.events.some(
+    event => event.event === 'close' && event.turnId === skippedTurn), skippedTurn)).toBe(true)
   await silent.close()
 
   const journey = await launch()
@@ -360,6 +367,16 @@ try {
   await journey.getByRole('button', { name: 'Show all sentences' }).click()
   await expect(journey.locator('.review-card')).toHaveCount(2)
   await shot(journey, '360-journey-progress-saved')
+  await journey.getByRole('button', { name: 'Practise this sentence', exact: true }).click()
+  await expect(journey.getByText('Focused practice', { exact: true })).toBeVisible()
+  await expect(journeyStage.locator('h1')).toHaveText(second)
+  await expect(journeyStage).toHaveAttribute('data-pose', 'listening')
+  await journey.evaluate(second => window.voiceFixture.finish(second), second)
+  await expect(journey.getByRole('heading', { name: 'Session complete' })).toBeVisible()
+  expect(await journey.evaluate(() => {
+    const profile = JSON.parse(localStorage.getItem('CapacitorStorage.profileId'))
+    return JSON.parse(localStorage.getItem(`CapacitorStorage.journey:${profile}`)).sentences['journey-001'].length
+  })).toBe(2)
   await journey.close()
 
   for (const [mode, start] of [['free', 'Start free speaking'], ['interview', 'Start interview practice']]) {

@@ -32,6 +32,7 @@ interface ActiveSession {
   id: string
   config: SessionConfig
   items: LessonItem[]
+  focusedReview?: boolean
   journey?: { level: JourneyLevel; challenge: boolean }
 }
 type Replacement = { mode: Mode; topic?: string } | { level: JourneyLevel; challenge: boolean }
@@ -233,6 +234,15 @@ export default function App() {
     setActive({ id, config: next, items: selected })
     setParked(false)
     closePicker()
+  }
+  function beginFocusedReview(previous: SessionConfig, items: LessonItem[]) {
+    if (!items.length) return
+    setActive({
+      id: crypto.randomUUID(), items, focusedReview: true,
+      config: { ...previous, mode: 'shadowing', approach: 'guided', durationMode: 'count',
+        count: items.length, auto: true, refillWithAI: false },
+    })
+    setParked(false)
   }
   const updateJourney = useCallback((updated: JourneyProgress) => {
     if (journeyRef.current === updated) return
@@ -451,8 +461,10 @@ export default function App() {
               onChallenge: () => { if (active.journey) beginJourney(active.journey.level, true) },
               onChapters: () => { setChapterPicker(true); closeSession() },
             } : undefined}
+            onFocusPractice={items => beginFocusedReview(active.config, items)}
             onAgain={() => {
-              if (active.journey) beginJourney(active.journey.level, active.journey.challenge)
+              if (active.focusedReview) beginFocusedReview(active.config, active.items)
+              else if (active.journey) beginJourney(active.journey.level, active.journey.challenge)
               else if (active.config.durationMode === 'unlimited') void start(active.config)
               else begin(active.config, crypto.randomUUID(), active.items)
             }}

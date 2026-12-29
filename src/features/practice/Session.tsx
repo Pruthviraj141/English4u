@@ -26,9 +26,11 @@ const stageCopy: Record<Stage, string> = {
 }
 const activeStages: Stage[] = ['countdown', 'playing', 'preparing', 'listening', 'processing', 'refilling']
 
-export function Session({ id, config, items: initialItems, settings, voices, parked, onPark, onClose, onAgain, onNew, onComplete, onPresented, onRefill, setBack, journey }: {
+export function Session({ id, config, items: initialItems, settings, voices, parked, onPark, onClose, onAgain, onNew, onFocusPractice, focusedReview = false, onComplete, onPresented, onRefill, setBack, journey }: {
   id: string; config: SessionConfig; items: LessonItem[]; settings: Settings; voices: Voice[]; parked: boolean
   onPark: () => void; onClose: () => void; onAgain: () => void; onNew: () => void
+  focusedReview?: boolean
+  onFocusPractice: (items: LessonItem[]) => void
   onRefill?: (signal: AbortSignal) => Promise<LessonItem[]>
   journey?: JourneyResult & { onAccepted: (id: string) => void }
   onComplete: (entry: Aggregate) => void; onPresented: (item: LessonItem) => void; setBack: (handler: (() => void) | null) => void
@@ -90,10 +92,10 @@ export function Session({ id, config, items: initialItems, settings, voices, par
   const shadow = config.mode === 'shadowing'
   const unlimited = shadow && config.durationMode === 'unlimited'
   const along = shadow && config.approach === 'along'
-  const cloud = !journey && !along && !nativeOverride && settings.coach.transcription && !!settings.coach.endpoint && !!settings.coach.token
+  const cloud = !journey && !focusedReview && !along && !nativeOverride && settings.coach.transcription && !!settings.coach.endpoint && !!settings.coach.token
   const item = items[index]
   const isJourney = !!journey
-  const narration = { accent: config.accent, coach: settings.coach, journey: isJourney }
+  const narration = { accent: config.accent, coach: focusedReview ? undefined : settings.coach, journey: isJourney || focusedReview }
 
   const move = useCallback((next: Stage) => {
     const updated = nextStage(stageRef.current, next)
@@ -733,10 +735,10 @@ export function Session({ id, config, items: initialItems, settings, voices, par
 
 
   return <section className={`session-view session-${accent}`} hidden={parked}>
-    {stage === 'completed' ? <Report config={config} attempts={attempts} planned={unlimited ? attempts.length : items.length} endNotice={endNotice} voices={voices} coach={settings.coach} name={settings.name}
-      journey={journey} reduced={settings.reduced} sound={settings.sound !== false} onDone={onClose} onAgain={onAgain} onNew={onNew} /> : <>
+    {stage === 'completed' ? <Report config={config} attempts={attempts} planned={unlimited ? attempts.length : items.length} endNotice={endNotice} voices={voices} coach={focusedReview ? undefined : settings.coach} name={settings.name}
+      journey={journey} reduced={settings.reduced} sound={settings.sound !== false} onDone={onClose} onAgain={onAgain} onNew={focusedReview ? undefined : onNew} onFocusPractice={onFocusPractice} /> : <>
       <header className="session-header"><IconButton label="Leave practice" onClick={leave}><ArrowLeft size={23} aria-hidden /></IconButton>
-        <div><strong>{isJourney ? 'Fluency Journey' : unlimited ? 'Unlimited practice' : modeInfo[config.mode].title}</strong><small>{journey ? `Level ${journey.level.number}${journey.challenge ? ' · Speaking challenge' : ''}` : topic?.short ?? (config.topic === 'custom' ? 'Custom topic' : '')}</small></div>
+        <div><strong>{isJourney ? 'Fluency Journey' : focusedReview ? 'Focused practice' : unlimited ? 'Unlimited practice' : modeInfo[config.mode].title}</strong><small>{journey ? `Level ${journey.level.number}${journey.challenge ? ' · Speaking challenge' : ''}` : topic?.short ?? (config.topic === 'custom' ? 'Custom topic' : '')}</small></div>
         <span aria-label={unlimited ? `Sentence ${index + 1}` : `Exercise ${index + 1} of ${items.length}`}>{unlimited ? `#${index + 1}` : `${index + 1}/${items.length}`}</span>
       </header>
       <div className="unit-track" aria-hidden>{(unlimited ? items.slice(index - index % 8, index - index % 8 + 8) : items).map((entry, offset) => {
