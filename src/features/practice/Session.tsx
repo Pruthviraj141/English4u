@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { App as NativeApp } from '@capacitor/app'
-import { ArrowLeft, ArrowRight, AudioLines, Check, Headphones, Lightbulb, Mic, Pause, Play, RotateCcw, SkipForward, Volume2 } from 'lucide-react'
-import { AnimatePresence, m } from 'motion/react'
-import { FlyingSky, Illustration, mascotTier, SparkBurst, VoiceWave } from '../../components/Illustration'
+import { ArrowLeft, ArrowRight, AudioLines, Check, Headphones, Lightbulb, Loader, Mic, Play, RotateCcw, SkipForward, Volume2 } from 'lucide-react'
+import { m } from 'motion/react'
+import { mascotTier, SparkBurst, VoiceWave } from '../../components/Illustration'
 import { Button, IconButton, Sheet, modeInfo, spring } from '../../components/ui'
 import { topics, type LessonItem } from '../../data/content'
 import { align, words } from '../../lib/scoring'
@@ -14,13 +14,14 @@ import type { SpeechResolution } from '../../lib/speech-endpoint'
 import { playDing } from '../../services/sfx'
 import { dayKey, tap, timeLabel, type Aggregate, type SessionConfig, type Settings } from '../../services/storage'
 import { Report, type Attempt, type JourneyResult } from '../reports/Report'
+import { SpeakingScene } from './SpeakingScene'
 import { nextStage, type Stage } from './state'
 
 const praisePool = ['Nice!', 'Smooth!', 'Great flow!', 'Spot on!', 'Clean!']
 const stageCopy: Record<Stage, string> = {
-  countdown: 'Get ready', ready: 'Ready when you are', playing: 'Listen', preparing: 'Getting the microphone ready…',
-  listening: 'Your turn. I’m listening…', processing: 'Capturing your answer…', refilling: 'Finding fresh sentences…', paused: 'Practice paused',
-  review: 'Great, keep going', completed: 'Session complete', error: 'Try again when you’re ready',
+  countdown: 'Get ready', ready: 'Ready to practise', playing: 'Listen to the example', preparing: 'Preparing the microphone',
+  listening: 'Your turn to speak', processing: 'Finishing your transcript', refilling: 'Finding fresh sentences',
+  paused: 'Practice paused', review: 'Sentence saved', completed: 'Session complete', error: 'Ready to try again',
 }
 const activeStages: Stage[] = ['countdown', 'playing', 'preparing', 'listening', 'processing', 'refilling']
 
@@ -45,11 +46,13 @@ export function Session({ id, config, items: initialItems, settings, voices, par
   const [wordCount, setWordCount] = useState(0)
   const [liveSpeech, setLiveSpeech] = useState('')
   const [loadingNarration, setLoadingNarration] = useState(false)
+  const [mediaPlaying, setMediaPlaying] = useState(false)
+  const [hintOpen, setHintOpen] = useState(false)
+  const stagePanel = useRef<HTMLDivElement>(null)
   const [phraseGuides, setPhraseGuides] = useState(false)
   const [nativeOverride, setNativeOverride] = useState(false)
-  const [coachPop, setCoachPop] = useState<{ id: number; text: string; combo: number } | null>(null)
+  const [coachPop, setCoachPop] = useState('')
   const comboRef = useRef(0)
-  const popSeq = useRef(0)
   const stageRef = useRef<Stage>('ready')
   const attemptsRef = useRef<Attempt[]>([])
   const pendingRef = useRef<Attempt | null>(null)
@@ -103,6 +106,7 @@ export function Session({ id, config, items: initialItems, settings, voices, par
   const stop = useCallback((keepBuffered = false) => {
     operation.current++
     setLoadingNarration(false)
+    setMediaPlaying(false)
     cancelDelay.current?.()
     cancelMeter.current?.()
     upload.current?.abort()
@@ -120,6 +124,7 @@ export function Session({ id, config, items: initialItems, settings, voices, par
     recording.current = false
     if (level.current) level.current.style.setProperty('--input-level', '0')
     if (controlsRef.current) controlsRef.current.style.setProperty('--input-level', '0')
+    stagePanel.current?.style.setProperty('--input-level', '0')
     settleClock()
     const cancelCapture = active?.cancel()
     stopping.current = Promise.allSettled([
@@ -206,6 +211,7 @@ export function Session({ id, config, items: initialItems, settings, voices, par
     remainingRef.current = config.minutes * 60
     narratorDone.current = false
     setPending(null)
+    setHintOpen(false)
     setRemaining(config.minutes * 60)
     setWordCount(0)
     setLiveSpeech('')
@@ -313,11 +319,11 @@ export function Session({ id, config, items: initialItems, settings, voices, par
       comboRef.current++
       const combo = comboRef.current
       const text = combo >= 5 ? `${combo} in a row!` : combo === 3 ? '3 in a row!' : praisePool[(combo - 1) % praisePool.length]
-      setCoachPop({ id: ++popSeq.current, text, combo })
+      setCoachPop(text)
       playDing(settings.sound !== false)
     } else if (result.skipped || needsReview) {
       comboRef.current = 0
-      setCoachPop(null)
+      setCoachPop('')
     }
     move('review')
     if (!config.auto && config.mode !== 'free') return
@@ -365,6 +371,7 @@ export function Session({ id, config, items: initialItems, settings, voices, par
         if (value >= .006) audibleSamples++
         level.current?.style.setProperty('--input-level', String(Math.sqrt(value)))
         controlsRef.current?.style.setProperty('--input-level', String(Math.sqrt(value)))
+        stagePanel.current?.style.setProperty('--input-level', String(Math.sqrt(value)))
         timer = setTimeout(() => void meter(), 180)
       } catch {
         // The recording status still works if audio levels are unavailable.
@@ -432,9 +439,14 @@ export function Session({ id, config, items: initialItems, settings, voices, par
     const timing = native && !replayOnly ? beginVoiceTiming() : undefined
     const playNarrator = async () => {
       setLoadingNarration(true)
+      stagePanel.current?.style.setProperty('--narrator-progress', '0')
       try {
         await say(turn.text, voices, config.voice, config.rate, {
           ...narration,
+          onMediaPlaying: playing => { if (valid()) setMediaPlaying(playing) },
+          onMediaProgress: share => {
+            if (valid()) stagePanel.current?.style.setProperty('--narrator-progress', String(share))
+          },
           onPlayback: () => {
             if (valid()) {
               timing?.mark('audioStarted')
@@ -445,7 +457,7 @@ export function Session({ id, config, items: initialItems, settings, voices, par
         })
         if (valid()) timing?.mark('audioEnded')
       } finally {
-        if (valid()) setLoadingNarration(false)
+        if (valid()) { setLoadingNarration(false); setMediaPlaying(false) }
       }
     }
     const meter = (value: number) => {
@@ -453,6 +465,7 @@ export function Session({ id, config, items: initialItems, settings, voices, par
       const v = String(value)
       level.current?.style.setProperty('--input-level', v)
       controlsRef.current?.style.setProperty('--input-level', v)
+      stagePanel.current?.style.setProperty('--input-level', v)
     }
     setError('')
     setLiveSpeech('')
@@ -681,6 +694,29 @@ export function Session({ id, config, items: initialItems, settings, voices, par
   }
   const savingTurn = waitingForBatch.current || ((isJourney || unlimited) && !!pending)
   const dot = stage === 'listening' || (along && stage === 'playing')
+  const reviewGood = stage === 'review' && !reviewNeedsAttention
+  const pose = stage === 'playing' ? 'narrating' : stage === 'listening' ? 'listening'
+    : stage === 'processing' ? 'processing' : reviewGood ? 'success'
+      : stage === 'error' || reviewNeedsAttention || (stage === 'paused' && error) ? 'retry'
+        : stage === 'paused' ? 'paused' : busy ? 'preparing' : 'idle'
+  const canReplay = native && shadow && !along && config.replay !== false && !busy && !pending && !savingTurn
+  const cueAvailable = 'hint' in item || (showText && phrases.length > 1)
+  const cueOpen = 'hint' in item ? hintOpen : phraseGuides
+  const replayReference = () => { if (canReplay) void run(item, true) }
+  const status = along && stage === 'playing' ? 'Speak along'
+    : cloud && stage === 'listening' ? 'Transcribing with your coach'
+      : loadingNarration ? 'Loading the example'
+        : stage === 'review' && reviewNeedsAttention ? 'Take another look'
+          : stage === 'review' && coachPop ? coachPop : stageCopy[stage]
+  const micAction = stage === 'paused' ? 'Resume practice' : busy ? 'Pause practice' : stage === 'review' ? 'Next item' : 'Start practice'
+  const micCaption = stage === 'paused' ? 'Resume' : busy ? 'Pause' : stage === 'review' ? 'Next' : 'Start'
+  const note = error || (!native ? 'Open the Android app to practise aloud.'
+    : along ? 'Headphones recommended' : cloud && stage === 'listening' ? 'Speak for at least 10 seconds, then finish.'
+      : stage === 'review' && pending?.finalTranscript === false ? 'Android returned a partial transcript.'
+        : stage === 'review' && pending?.evaluated ? `${pending.evaluated.score}% transcript match`
+          : stage === 'listening' && liveProgress ? `${liveProgress.matched} of ${liveProgress.total} words recognised so far`
+            : wordCount ? `${wordCount} recognised words` : speechNotice)
+
 
   return <section className={`session-view session-${accent}`} hidden={parked}>
     {stage === 'completed' ? <Report config={config} attempts={attempts} planned={unlimited ? attempts.length : items.length} endNotice={endNotice} voices={voices} coach={settings.coach} name={settings.name}
@@ -694,85 +730,68 @@ export function Session({ id, config, items: initialItems, settings, voices, par
         return <m.span key={entry.id} className={`${i < index && (!isJourney || !attemptsRef.current[i]?.skipped) ? 'filled' : i === index ? 'filled current' : ''}`}
         initial={false} animate={{ scaleX: i <= index ? 1 : .98, opacity: i === index ? .92 : 1 }} transition={spring} />
       })}</div>
-      <div className="card-deck">
-        <AnimatePresence mode="popLayout" initial={false}>
-          <m.div key={item.id} className={`sentence-card${stage === 'review' ? ' card-complete' : ''}`}
-            initial={{ opacity: 0, x: 24, rotate: 1.4, scale: .98 }}
-            animate={{ opacity: 1, x: 0, rotate: 0, scale: 1 }}
-            exit={{ opacity: 0, x: -24, rotate: -1.4, scale: .97 }}
-            transition={{ type: 'spring', stiffness: 360, damping: 28 }}>
-            <FlyingSky variant="session" active={stage === 'playing' || stage === 'listening' || stage === 'review'} />
-            <p>{shadow ? along ? 'Speak just behind the narrator' : 'Listen, then say it back' : config.mode === 'interview' ? 'Interview question' : 'Your speaking prompt'}</p>
-            <h1>{renderLiveText()}</h1>
-            {'hint' in item && <details><summary><Lightbulb size={16} aria-hidden /> Speaking hints</summary><p>{item.hint}</p></details>}
-          </m.div>
-        </AnimatePresence>
-      </div>
-      {isJourney && shadow && showText && <Button className="text-button journey-phrase-toggle" aria-pressed={phraseGuides}
-        onClick={() => setPhraseGuides(value => !value)}>Phrase pauses</Button>}
-      {!shadow && <p className="speaking-clock" aria-label="Speaking time remaining">{timeLabel(remaining)} <small>remaining</small></p>}
-      <div className={`audio-controls ${stage}`} ref={controlsRef}>
-        <div className="audio-orbit">
-          <span className="orbit-ring" aria-hidden />
-          {stage === 'listening' && <>
-            <span className="orbit-sonar" aria-hidden />
-            <span className="orbit-sonar orbit-sonar-b" aria-hidden />
-          </>}
-          <span className="orbit-level" ref={level} aria-hidden />
-          {stage === 'review' && <SparkBurst count={16} />}
-          <AnimatePresence>
-            {stage === 'review' && coachPop && (
-              <m.span key={coachPop.id} className="fly-plus" aria-hidden
-                initial={{ opacity: 0, y: 12, scale: .7 }}
-                animate={{ opacity: [0, 1, 1, 0], y: -96, scale: [0.7, 1.12, 1, .88] }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: .72, ease: [.22, 1, .36, 1] }}>+1</m.span>
-            )}
-          </AnimatePresence>
-          <m.button type="button" className="microphone" aria-label={stage === 'paused' ? 'Resume practice' : busy ? 'Pause practice' : stage === 'review' ? 'Next item' : shadow ? 'Start narration' : 'Start listening'}
-            whileTap={{ scale: .91 }} transition={spring} onClick={() => {
-              if (stage === 'paused') resume()
-              else if (busy) pause()
-              else if (stage === 'review' && pending) advance(pending)
-              else void run(item)
-            }}>
-            {stage === 'countdown' ? <span className="countdown">1</span> : stage === 'review' ? <Check size={37} aria-hidden /> :
-              stage === 'playing' ? <AudioLines size={39} aria-hidden /> : stage === 'listening' ? <Mic size={38} aria-hidden /> :
-                (stage === 'processing' || stage === 'refilling') ? <Pause size={32} aria-hidden /> : <Play size={33} fill="currentColor" aria-hidden />}
-          </m.button>
-          <Illustration
-            className={`session-companion stage-${stage}`}
-            tier={mascotTier(journey ? journey.level.number - 1 + (journey.completed === 10 ? 1 : 0) : 0)}
-            expression={stage === 'review' ? 'celebrate' : stage === 'playing' ? 'listen' : stage === 'listening' ? 'speak' : 'idle'}
-            float={stage === 'listening' || stage === 'playing' || stage === 'ready' || stage === 'paused'}
-            peek={stage === 'ready' || stage === 'preparing'}
-            reveal={stage === 'review'}
-          />
-          <AnimatePresence>
-            {stage === 'review' && coachPop && (
-              <m.span key={`pop-${coachPop.id}`} className="coach-pop" aria-hidden
-                initial={{ opacity: 0, y: 8, scale: .78, rotate: -4 }}
-                animate={{ opacity: 1, y: 0, scale: 1, rotate: 0 }}
-                exit={{ opacity: 0, y: -6, scale: .9 }}
-                transition={{ type: 'spring', stiffness: 460, damping: 24 }}>{coachPop.text}</m.span>
-            )}
-          </AnimatePresence>
+      <div className="speaking-stage" ref={stagePanel} data-pose={pose}>
+        <div className="stage-topline">
+          <p className="listen-state" role="status">{dot && <i aria-hidden />}{status}</p>
+          {along && <Headphones size={18} aria-hidden />}
+          {!shadow && <p className="speaking-clock" aria-label="Speaking time remaining">{timeLabel(remaining)}</p>}
         </div>
-        <VoiceWave mode={stage === 'listening' ? 'listening' : stage === 'playing' ? 'playing' : 'idle'} />
-        <p className="listen-state" role="status">{dot && <i aria-hidden />}{along && stage === 'playing' ? 'Speak along' : cloud && stage === 'listening' ? 'Recording for cloud transcription' : loadingNarration ? 'Getting audio ready…' : stageCopy[stage]}</p>
-        <p className="supporting control-note" role={error ? 'status' : undefined}>{error || (!native ? 'Open the Android app to practise aloud.' : along ? 'Headphones recommended' : cloud && stage === 'listening' ? 'Record for at least 10 seconds, then finish.' : stage === 'review' && pending?.finalTranscript === false ? 'Android returned a partial transcript.' : stage === 'review' && pending?.evaluated ? `${pending.evaluated.score}% transcript match` : stage === 'listening' && liveProgress ? `${liveProgress.matched}/${liveProgress.total} words recognised so far` : wordCount ? `${wordCount} recognised words` : speechNotice)}</p>
+        <SpeakingScene
+          key={item.id}
+          topic={topic?.id ?? item.topic}
+          text={item.text}
+          pose={pose}
+          mediaPlaying={mediaPlaying}
+          heard={!!liveProgress?.matched || wordCount > 0}
+          tier={mascotTier(journey ? journey.level.number - 1 + (journey.completed === 10 ? 1 : 0) : 0)}
+          onReplay={canReplay ? replayReference : undefined}
+          cueOpen={cueOpen}
+          onCue={cueAvailable && !busy ? () => 'hint' in item ? setHintOpen(value => !value) : setPhraseGuides(value => !value) : undefined}
+        />
+        <div key={item.id} className={`sentence-card${reviewGood ? ' card-complete' : ''}`}
+          data-long={words(item.text).length >= 17 || undefined}>
+          <div className="narrator-track" data-on={mediaPlaying} aria-hidden><span /></div>
+          <h1>{renderLiveText()}</h1>
+          {'hint' in item && <details open={hintOpen} onToggle={event => setHintOpen(event.currentTarget.open)}>
+            <summary><Lightbulb size={16} aria-hidden /> Speaking hints</summary><p>{item.hint}</p>
+          </details>}
+        </div>
+        {isJourney && shadow && showText && phrases.length > 1 && <Button className="text-button journey-phrase-toggle"
+          disabled={busy} aria-pressed={phraseGuides} onClick={() => setPhraseGuides(value => !value)}>Phrase pauses</Button>}
+        <div className={`audio-controls ${stage}`} ref={controlsRef}>
+          <div className="stage-controls">
+            {shadow && !along && config.replay !== false && <Button className="stage-side-action" disabled={!canReplay} onClick={replayReference}>
+              <Volume2 size={20} aria-hidden /> Replay
+            </Button>}
+            <div className="stage-primary-action">
+              <div className="audio-orbit">
+                <span className="orbit-ring" aria-hidden />
+                <span className="orbit-level" ref={level} aria-hidden />
+                {reviewGood && <SparkBurst count={8} />}
+                <m.button type="button" className="microphone" aria-label={micAction}
+                  whileTap={{ scale: .95 }} transition={spring} onClick={() => {
+                    if (stage === 'paused') resume()
+                    else if (busy) pause()
+                    else if (stage === 'review' && pending) advance(pending)
+                    else void run(item)
+                  }}>
+                  {stage === 'review' ? reviewGood ? <Check size={30} aria-hidden /> : <ArrowRight size={29} aria-hidden /> :
+                    stage === 'playing' ? <AudioLines size={30} aria-hidden /> : stage === 'listening' ? <Mic size={30} aria-hidden /> :
+                      busy ? <Loader size={26} aria-hidden /> : <Play size={26} fill="currentColor" aria-hidden />}
+                </m.button>
+              </div>
+              <span aria-hidden>{micCaption}</span>
+            </div>
+            <Button className="stage-side-action stage-skip" disabled={savingTurn} onClick={() => {
+              forgetRecording(pendingRef.current)
+              advance({ item, speech: '', seconds: 0, evaluated: null, skipped: true })
+            }}><SkipForward size={19} aria-hidden /> Skip</Button>
+          </div>
+          <VoiceWave mode={stage === 'listening' ? 'listening' : mediaPlaying ? 'playing' : 'idle'} />
+          {note && <p className="supporting control-note" role={error ? 'status' : undefined}>{note}</p>}
+        </div>
       </div>
       <div className="session-actions">
-        {shadow && !along && config.replay !== false && <Button className="secondary" disabled={!native || stage === 'countdown' || savingTurn}
-          onClick={() => { pause(); void run(item, !config.auto) }}><Volume2 size={18} aria-hidden /> Replay</Button>}
-        {along && <span className="headphone-note"><Headphones size={20} aria-hidden /> Speak along</span>}
-        <Button className="secondary" onClick={() => stage === 'paused' ? resume() : busy || stage === 'review' ? pause() : void run(item)}>
-          {busy || stage === 'review' ? <Pause size={16} aria-hidden /> : <Play size={16} aria-hidden />}{stage === 'paused' ? 'Resume' : busy || stage === 'review' ? 'Pause' : 'Start'}
-        </Button>
-        <Button className="secondary" disabled={savingTurn} onClick={() => {
-          forgetRecording(pendingRef.current)
-          advance({ item, speech: '', seconds: 0, evaluated: null, skipped: true })
-        }}><SkipForward size={17} aria-hidden /> Skip</Button>
         {(!shadow || cloud) && stage !== 'review' && <Button className="secondary"
           disabled={stage === 'processing' || (stage !== 'listening' && !wordCount)} onClick={finishPrompt}>Finish answer</Button>}
         {stage === 'review' && pending && !config.auto && <Button className="primary" onClick={() => advance(pending)}>{index + 1 >= items.length ? 'See report' : 'Next'} <ArrowRight size={17} aria-hidden /></Button>}

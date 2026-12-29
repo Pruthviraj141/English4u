@@ -133,7 +133,7 @@ export default function App() {
       const dark = settings.theme === 'dark' || (settings.theme === 'system' && media.matches)
       document.documentElement.dataset.theme = dark ? 'dark' : 'light'
       document.documentElement.dataset.reduced = String(settings.reduced)
-      document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#0D0D0D' : '#FFFFFF')
+      document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#000000' : '#FFFFFF')
       if (native) void SystemBars.setStyle({ style: dark ? SystemBarsStyle.Dark : SystemBarsStyle.Light }).catch(() => {})
     }
     apply()

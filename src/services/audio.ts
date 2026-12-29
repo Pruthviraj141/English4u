@@ -35,7 +35,12 @@ function speakNative(text: string, voices: Voice[], key: string, rate: number, a
   })
 }
 type Accent = NonNullable<Settings['accent']>
-type Narration = { accent?: Accent; coach?: Settings['coach']; journey?: boolean; onPlayback?: () => void }
+type Narration = {
+  accent?: Accent; coach?: Settings['coach']; journey?: boolean
+  onPlayback?: () => void
+  onMediaPlaying?: (playing: boolean) => void
+  onMediaProgress?: (progress: number) => void
+}
 export const studioVoices = [
   { key: 'kokoro:us', label: 'Kokoro · American English' },
   { key: 'kokoro:gb', label: 'Kokoro · British English' },
@@ -112,7 +117,7 @@ export async function preloadNarration(text: string, key: string, accent: Accent
   warming.set(url, player)
 }
 
-function playClip(source: string, rate: number, signal: AbortSignal, onPlayback?: () => void) {
+function playClip(source: string, rate: number, signal: AbortSignal, { onPlayback, onMediaPlaying, onMediaProgress }: Narration) {
   if (signal.aborted) return Promise.reject(new Error('Narration stopped.'))
   const audio = warming.get(source) ?? new Audio(source)
   warming.delete(source)
@@ -121,16 +126,31 @@ function playClip(source: string, rate: number, signal: AbortSignal, onPlayback?
   ;(audio as HTMLAudioElement & { webkitPreservesPitch?: boolean }).webkitPreservesPitch = true
   audio.playbackRate = rate
   return new Promise<void>((resolve, reject) => {
+    let settled = false
+    let started = false
+    const playing = () => {
+      if (!started) { started = true; onPlayback?.() }
+      onMediaPlaying?.(true)
+    }
+    const waiting = () => onMediaPlaying?.(false)
+    const progress = () => {
+      if (Number.isFinite(audio.duration) && audio.duration > 0) onMediaProgress?.(audio.currentTime / audio.duration)
+    }
     const ended = () => finish()
     const failed = () => finish(new Error('Narration could not play.'))
     const stopped = () => finish(new Error('Narration stopped.'))
     const timeout = setTimeout(failed, 45000)
     function finish(error?: Error) {
+      if (settled) return
+      settled = true
       clearTimeout(timeout)
-      if (onPlayback) audio.removeEventListener('playing', onPlayback)
+      audio.removeEventListener('playing', playing)
+      audio.removeEventListener('waiting', waiting)
+      audio.removeEventListener('timeupdate', progress)
       audio.removeEventListener('ended', ended)
       audio.removeEventListener('error', failed)
       signal.removeEventListener('abort', stopped)
+      waiting()
       audio.pause()
       if (error) reject(error)
       else resolve()
@@ -141,7 +161,9 @@ function playClip(source: string, rate: number, signal: AbortSignal, onPlayback?
       }, 0)
     }
     signal.addEventListener('abort', stopped, { once: true })
-    if (onPlayback) audio.addEventListener('playing', onPlayback, { once: true })
+    audio.addEventListener('playing', playing)
+    audio.addEventListener('waiting', waiting)
+    if (onMediaProgress) audio.addEventListener('timeupdate', progress)
     audio.addEventListener('ended', ended, { once: true })
     audio.addEventListener('error', failed, { once: true })
     void audio.play().catch(failed)
@@ -168,7 +190,7 @@ export async function say(text: string, voices: Voice[], key: string, rate: numb
         if (signal.aborted) break
         const url = await bundled(text, pack)
         if (url && !signal.aborted) {
-          try { await playClip(url, speed, signal, options.onPlayback); return } catch { /* Continue with the next narration source. */ }
+          try { await playClip(url, speed, signal, options); return } catch { /* Continue with the next narration source. */ }
         }
       }
       if (!options.journey && accent === 'us' && !signal.aborted) {
@@ -178,7 +200,7 @@ export async function say(text: string, voices: Voice[], key: string, rate: numb
           if (clips.length) {
             for (const audio of clips) {
               const source = URL.createObjectURL(audio)
-              try { await playClip(source, speed, signal, options.onPlayback) } finally { URL.revokeObjectURL(source) }
+              try { await playClip(source, speed, signal, options) } finally { URL.revokeObjectURL(source) }
             }
             return
           }

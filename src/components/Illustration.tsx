@@ -1,6 +1,6 @@
 import { m } from 'motion/react'
 
-type Expression = 'idle' | 'listen' | 'speak' | 'interview' | 'celebrate'
+type Expression = 'idle' | 'listen' | 'speak' | 'interview' | 'celebrate' | 'narrate' | 'attentive' | 'think' | 'encourage' | 'rest'
 export type MascotTier = 'starter' | 'rising' | 'fluent' | 'master'
 const burstColours = ['var(--sky)', 'var(--gold)', 'var(--green)', 'var(--bright-coral)', 'var(--purple)']
 
@@ -28,6 +28,10 @@ export function Illustration({ expression = 'idle', tier = 'starter', className 
   const speaking = expression === 'speak'
   const interview = expression === 'interview'
   const celebrate = expression === 'celebrate'
+  const narrating = expression === 'narrate'
+  const attentive = expression === 'attentive'
+  const thinking = expression === 'think'
+  const resting = expression === 'rest'
   const hasPin = tier === 'rising' || tier === 'fluent' || tier === 'master'
   const hasScarf = tier === 'fluent' || tier === 'master'
   const hasCrown = tier === 'master'
@@ -48,13 +52,15 @@ export function Illustration({ expression = 'idle', tier = 'starter', className 
           <path d="M48 119h14l-2 11h-10l-2-11Z" fill="var(--art-gold)" stroke="var(--art-line)" strokeWidth="2.4" strokeLinejoin="round" />
         </g>}
         <g className="mascot-eyes">
-          {listening ? <path d="M54 80q6 8 12 0m20 0q6 8 12 0" stroke="var(--art-line)" strokeWidth="3.5" strokeLinecap="round" /> :
-            <><circle cx="59" cy="78" r="4.1" fill="var(--art-line)" /><circle cx="92" cy="78" r="4.1" fill="var(--art-line)" /></>}
+          {listening || resting ? <path d="M54 80q6 8 12 0m20 0q6 8 12 0" stroke="var(--art-line)" strokeWidth="3.5" strokeLinecap="round" /> :
+            <><ellipse cx={attentive ? 62 : 59} cy={thinking ? 75 : 78} rx="4.1" ry={attentive ? 6 : 4.1} fill="var(--art-line)" />
+              <ellipse cx={attentive ? 95 : 92} cy={thinking ? 75 : 78} rx="4.1" ry={attentive ? 6 : 4.1} fill="var(--art-line)" /></>}
         </g>
         <ellipse cx="48" cy="90" rx="6" ry="3" fill="var(--art-cheek)" />
         <ellipse cx="103" cy="90" rx="6" ry="3" fill="var(--art-cheek)" />
-        {speaking ? <ellipse className="mascot-mouth" cx="76" cy="93" rx="7" ry="8" fill="var(--art-line)" /> :
-          <path d="M67 92q9 13 18 0" stroke="var(--art-line)" strokeWidth="3.5" strokeLinecap="round" />}
+        {speaking || narrating ? <ellipse className="mascot-mouth" cx="76" cy="93" rx="7" ry="8" fill="var(--art-line)" /> :
+          <path d={thinking ? 'M73 94h7' : attentive ? 'M72 93q4 5 8 0' : 'M67 92q9 13 18 0'} stroke="var(--art-line)" strokeWidth="3.5" strokeLinecap="round" />}
+        {expression === 'encourage' && <path d="M51 69q5-4 12-3m24 0q7-1 12 3" stroke="var(--art-line)" strokeWidth="2.6" strokeLinecap="round" />}
         {hasPin && <path className="mascot-pin" d="M119 49l2.6 5.2 5.7.8-4.1 4 1 5.7-5.2-2.7-5.2 2.7 1-5.7-4.1-4 5.7-.8L119 49Z" fill="var(--art-gold)" stroke="var(--art-line)" strokeWidth="2" strokeLinejoin="round" />}
         {hasCrown && <g className="mascot-crown">
           <path d="M56 38l-5-18 15 11 10-16 10 16 15-11-5 18H56Z" fill="var(--art-gold)" stroke="var(--art-line)" strokeWidth="3" strokeLinejoin="round" />

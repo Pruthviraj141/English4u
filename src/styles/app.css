@@ -50,7 +50,7 @@
 :root[data-theme="dark"] {
   --green: #73BF40;
   --pressed: #468721;
-  --base: #0D0D0D;
+  --base: #000000;
   --surface: #171717;
   --ink: #F5F5F5;
   --muted: #A3A3A3;
