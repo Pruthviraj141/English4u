@@ -144,7 +144,7 @@ export default function App() {
   useEffect(() => {
     if (!native) return
     let alive = true
-    const refresh = () => { void getVoices().then(result => { if (alive && result.length) setVoices(result) }).catch(() => {}) }
+    const refresh = () => { void getVoices().then(result => { if (alive) setVoices(result) }).catch(() => {}) }
     refresh()
     const retry = setTimeout(refresh, 1200)
     const listener = NativeApp.addListener('appStateChange', ({ isActive }) => { if (isActive) refresh() })

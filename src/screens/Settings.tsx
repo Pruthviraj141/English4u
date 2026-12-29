@@ -4,7 +4,7 @@ import { Button, Heading, Sheet } from '../components/ui'
 import { developerCredit } from '../components/Welcome'
 import { topics } from '../data/content'
 import { voiceTimingSnapshot } from '../lib/voice-timing'
-import { getAvailableStudioVoices, native, say, selectedVoice, stopVoice, type StudioVoice, type Voice } from '../services/audio'
+import { getAvailableStudioVoices, native, say, selectedVoice, stopVoice, voicePreviewText, type StudioVoice, type Voice } from '../services/audio'
 import { speechStatus } from '../services/speech'
 import type { Settings as Preferences } from '../services/storage'
 
@@ -17,7 +17,7 @@ const englishNames: Record<string, string> = {
 }
 export function voiceName(voice: Voice) {
   const locale = voice.lang.replace('_', '-')
-  return `${englishNames[locale] ?? locale} · ${voice.name}${voice.localService ? '' : ' (network)'}`
+  return `${englishNames[locale] ?? locale} · ${voice.voiceURI}`
 }
 export function Settings({ settings, onChange, onClear, voices, onBackDialog }: {
   settings: Preferences; onChange: (patch: Partial<Preferences>) => void; onClear: () => Promise<void>; voices: Voice[];
@@ -48,7 +48,27 @@ export function Settings({ settings, onChange, onClear, voices, onBackDialog }: 
     onBackDialog(confirm ? () => setConfirm(false) : null)
     return () => onBackDialog(null)
   }, [confirm, onBackDialog])
-  useEffect(() => () => { previewId.current++; void stopVoice().catch(() => {}) }, [])
+  useEffect(() => {
+    const suspend = () => {
+      if (!document.hidden) return
+      previewId.current++
+      setPreview(false)
+      void stopVoice()
+    }
+    document.addEventListener('visibilitychange', suspend)
+    return () => {
+      document.removeEventListener('visibilitychange', suspend)
+      previewId.current++
+      void stopVoice()
+    }
+  }, [])
+  function changeNarration(patch: Partial<Preferences>) {
+    previewId.current++
+    setPreview(false)
+    setMessage('')
+    void stopVoice()
+    onChange(patch)
+  }
   const localeChoices = [...new Set([locale, ...(status?.languages.filter(language => /^en([-_]|$)/i.test(language)) ?? []).map(language => language.replace('_', '-')),
     ...Object.keys(englishNames)])]
   const renderToggle = (name: 'auto' | 'subtitles' | 'haptics' | 'sound' | 'reduced' | 'network', label: string, hint?: string) =>
@@ -60,8 +80,8 @@ export function Settings({ settings, onChange, onClear, voices, onBackDialog }: 
     setMessage('')
     if (preview) { setPreview(false); await stopVoice().catch(() => {}); return }
     setPreview(true)
-    try { await say('A little practice makes speaking feel easier.', voices, settings.voice, settings.rate, { accent: settings.accent, coach: settings.coach }) }
-    catch { if (id === previewId.current) setMessage('This voice couldn’t play. Check your Android text-to-speech settings.') }
+    try { await say(voicePreviewText, voices, settings.voice, settings.rate, { accent: settings.accent, preview: true }) }
+    catch (error) { if (id === previewId.current && error instanceof Error) setMessage(error.message) }
     finally { if (id === previewId.current) setPreview(false) }
   }
   return <>
@@ -78,15 +98,18 @@ export function Settings({ settings, onChange, onClear, voices, onBackDialog }: 
       })}</div></div>
     </section>
     <section className="card settings-section"><h2><Headphones size={20} aria-hidden /> Narrator</h2>
-      <label className="field">English voice<select value={selectedVoice(settings.voice, voices, availableVoices)} onChange={event => onChange({ voice: event.target.value })}>
-        <option value="">Automatic voice</option>{availableVoices.map(voice => <option key={voice.key} value={voice.key}>{voice.label}</option>)}{voices.map(voice => <option key={voice.voiceURI} value={voice.voiceURI}>{voiceName(voice)}</option>)}
+      <label className="field">English voice<select value={selectedVoice(settings.voice, voices, availableVoices)} onChange={event => changeNarration({ voice: event.target.value })}>
+        <option value="">Automatic voice</option>
+        {availableVoices.length > 0 && <optgroup label="Bundled voices">{availableVoices.map(voice => <option key={voice.key} value={voice.key}>{voice.label}</option>)}</optgroup>}
+        {voices.length > 0 && <optgroup label="Installed offline Android voices">{voices.map(voice => <option key={voice.voiceURI} value={voice.voiceURI}>{voiceName(voice)}</option>)}</optgroup>}
       </select></label>
-      <label className="field">Preferred accent<select value={settings.accent ?? 'auto'} onChange={event => onChange({ accent: event.target.value as Preferences['accent'], voice: '' })}>
+      <label className="field">Preferred accent<select value={settings.accent ?? 'auto'} onChange={event => changeNarration({ accent: event.target.value as Preferences['accent'], voice: '' })}>
         <option value="auto">Automatic</option><option value="us">American English</option><option value="gb">British English</option>
         {((settings.accent === 'in') || voices.some(voice => /^en[-_]IN$/i.test(voice.lang))) && <option value="in">Indian English · system voice</option>}
       </select></label>
-      <label className="field">Narration speed<select value={normalizeRate(settings.rate)} onChange={event => onChange({ rate: Number(event.target.value) })}>{rates.map(rate => <option key={rate.value} value={rate.value}>{rate.label}</option>)}</select></label>
+      <label className="field">Narration speed<select value={normalizeRate(settings.rate)} onChange={event => changeNarration({ rate: Number(event.target.value) })}>{rates.map(rate => <option key={rate.value} value={rate.value}>{rate.label}</option>)}</select></label>
       <Button className="secondary" disabled={!native} onClick={() => void togglePreview()}><Play size={16} aria-hidden />{preview ? 'Stop preview' : 'Preview voice'}</Button>
+      {native && !voices.length && <p className="supporting">Install an offline English voice in Android text-to-speech settings to see more choices.</p>}
       {!native && <p className="supporting">System voices are available in the Android app.</p>}
       <p className="supporting" role="status">{message}</p>
       {renderToggle('subtitles', 'Show shadowing subtitles')}

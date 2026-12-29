@@ -1,42 +1,58 @@
-import { Capacitor } from '@capacitor/core'
-import { TextToSpeech } from '@capacitor-community/text-to-speech'
+import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core'
 import { CapacitorAudioRecorder } from '@capgo/capacitor-audio-recorder'
 import { Filesystem } from '@capacitor/filesystem'
 import type { Settings } from './storage'
 
 export const native = Capacitor.getPlatform() === 'android'
-export async function getVoices() {
+export type Voice = { voiceURI: string; lang: string }
+const DeviceNarrator = registerPlugin<{
+  getVoices(): Promise<{ voices: Voice[]; ready: boolean }>
+  speak(options: { id: string; voiceId: string; text: string; rate: number }): Promise<void>
+  stop(options: { id: string }): Promise<void>
+  addListener(event: 'started', listener: (event: { id: string }) => void): Promise<PluginListenerHandle>
+}>('DeviceNarrator')
+
+export const voicePreviewText = 'Can we look at the first example together after class?'
+
+export async function getVoices(): Promise<Voice[]> {
   if (!native) return []
-  const { voices } = await TextToSpeech.getSupportedVoices()
-  return voices.map((voice, index) => ({ ...voice, index })).filter(voice => /^en([-_]|$)/i.test(voice.lang))
+  const result = await DeviceNarrator.getVoices()
+  if (!result.ready) throw new Error('Android is still loading voices.')
+  return result.voices
 }
-export type Voice = Awaited<ReturnType<typeof getVoices>>[number]
-let cancelVoice: (() => void) | undefined
-function speakNative(text: string, voices: Voice[], key: string, rate: number, accent: string, onPlayback?: () => void) {
-  if (!native) return Promise.reject(new Error('Narration is available in the Android app.'))
-  const voice = voices.find(item => item.voiceURI === key) ?? voices.find(item => item.localService && item.lang.replace('_', '-').toLowerCase() === `en-${accent}`) ?? voices.find(item => item.localService)
-  return new Promise<void>((resolve, reject) => {
-    const finish = (error?: unknown) => {
-      clearTimeout(deadline)
-      if (cancelVoice === cancel) cancelVoice = undefined
-      if (error) reject(error)
-      else resolve()
-    }
-    const cancel = () => finish(new Error('Narration stopped.'))
-    const deadline = setTimeout(() => {
-      void TextToSpeech.stop().catch(() => {})
-      finish(new Error('Narration did not finish. Try another system voice.'))
-    }, 45000)
-    cancelVoice?.()
-    cancelVoice = cancel
-    onPlayback?.()
-    void TextToSpeech.speak({ text, lang: voice?.lang ?? 'en-US', voice: voice?.index, rate })
-      .then(() => finish(), error => finish(error))
+
+let nativeStop = Promise.resolve()
+function narratorStopped() { return new Error('Narration stopped.') }
+
+async function speakNative(text: string, voice: Voice, rate: number, signal: AbortSignal, onPlayback?: () => void) {
+  const id = crypto.randomUUID()
+  const listener = await DeviceNarrator.addListener('started', event => {
+    if (event.id === id && !signal.aborted) onPlayback?.()
   })
+  let deadline: ReturnType<typeof setTimeout> | undefined
+  let abort: (() => void) | undefined
+  try {
+    if (signal.aborted) throw narratorStopped()
+    const interrupted = new Promise<never>((_, reject) => {
+      const stop = (error: Error) => {
+        nativeStop = DeviceNarrator.stop({ id }).catch(() => {})
+        reject(error)
+      }
+      abort = () => stop(narratorStopped())
+      signal.addEventListener('abort', abort, { once: true })
+      deadline = setTimeout(() => stop(new Error('Android narration did not finish.')), 45000)
+    })
+    await Promise.race([DeviceNarrator.speak({ id, voiceId: voice.voiceURI, text, rate }), interrupted])
+  } finally {
+    clearTimeout(deadline)
+    if (abort) signal.removeEventListener('abort', abort)
+    await listener.remove().catch(() => {})
+  }
 }
+
 type Accent = NonNullable<Settings['accent']>
 type Narration = {
-  accent?: Accent; coach?: Settings['coach']; journey?: boolean
+  accent?: Accent; coach?: Settings['coach']; journey?: boolean; preview?: boolean
   onPlayback?: () => void
   onMediaPlaying?: (playing: boolean) => void
   onMediaProgress?: (progress: number) => void
@@ -171,44 +187,57 @@ function playClip(source: string, rate: number, signal: AbortSignal, { onPlaybac
 }
 
 export async function say(text: string, voices: Voice[], key: string, rate: number, options: Narration = {}) {
-  const previous = active
-  previous?.abort()
+  active?.abort()
   const controller = new AbortController()
   active = controller
   const { signal } = controller
   const speed = Math.max(1, Math.min(2, rate || 1))
   const accent = getAccent(key, options.accent)
+  const chosen = voices.find(voice => voice.voiceURI === key)
+  const localAccent = voices.find(voice => voice.lang.replace('_', '-').toLowerCase() === `en-${accent}`)
+  const requestedLocal = chosen ?? (accent === 'in' ? localAccent : undefined)
   try {
-    if (previous && cancelVoice) {
-      cancelVoice()
-      await TextToSpeech.stop().catch(() => {})
-    }
-    const automatic = !voices.some(voice => voice.voiceURI === key)
-    if (automatic && accent !== 'in') {
-      const attempts = options.journey && accent === 'gb' ? ['gb', 'us'] as const : [accent]
-      for (const pack of attempts) {
-        if (signal.aborted) break
-        const url = await bundled(text, pack)
-        if (url && !signal.aborted) {
-          try { await playClip(url, speed, signal, options); return } catch { /* Continue with the next narration source. */ }
-        }
+    await nativeStop
+    if (signal.aborted) throw narratorStopped()
+    if (requestedLocal) {
+      try {
+        await speakNative(text, requestedLocal, speed, signal, options.onPlayback)
+        return
+      } catch (failure) {
+        if (signal.aborted || options.preview) throw failure
       }
-      if (!options.journey && accent === 'us' && !signal.aborted) {
-        try {
-          const { orpheusClips } = await import('./voice-cache')
-          const clips = await orpheusClips(text, options.coach, signal)
-          if (clips.length) {
-            for (const audio of clips) {
-              const source = URL.createObjectURL(audio)
-              try { await playClip(source, speed, signal, options) } finally { URL.revokeObjectURL(source) }
-            }
-            return
+    } else if (options.preview && ((key && !key.startsWith('kokoro:')) || accent === 'in')) {
+      throw new Error('This offline Android voice is unavailable.')
+    }
+
+    const attempts = accent === 'in' ? ['us'] as const
+      : options.journey && accent === 'gb' && !options.preview ? ['gb', 'us'] as const : [accent]
+    for (const pack of attempts) {
+      if (signal.aborted) throw narratorStopped()
+      const url = await bundled(text, pack)
+      if (url) {
+        try { await playClip(url, speed, signal, options); return }
+        catch (failure) { if (signal.aborted || options.preview) throw failure }
+      }
+    }
+    if (options.preview) throw new Error('The bundled sample is unavailable.')
+    if (!options.journey && accent === 'us' && !signal.aborted) {
+      try {
+        const { orpheusClips } = await import('./voice-cache')
+        const clips = await orpheusClips(text, options.coach, signal)
+        if (clips.length) {
+          for (const audio of clips) {
+            const source = URL.createObjectURL(audio)
+            try { await playClip(source, speed, signal, options) } finally { URL.revokeObjectURL(source) }
           }
-        } catch { /* A cloud failure never blocks offline narration. */ }
-      }
+          return
+        }
+      } catch { /* A cloud failure never blocks offline narration. */ }
     }
-    if (signal.aborted) throw new Error('Narration stopped.')
-    await speakNative(text, voices, key, speed, accent, options.onPlayback)
+    if (signal.aborted) throw narratorStopped()
+    const fallback = [localAccent, ...voices].find(voice => voice && voice !== requestedLocal)
+    if (!fallback) throw new Error('This example needs an installed offline English voice. Open Android text-to-speech settings to install one.')
+    await speakNative(text, fallback, speed, signal, options.onPlayback)
   } finally {
     if (active === controller) active = undefined
   }
@@ -216,8 +245,7 @@ export async function say(text: string, voices: Voice[], key: string, rate: numb
 export function stopVoice() {
   active?.abort()
   active = undefined
-  cancelVoice?.()
-  return native ? TextToSpeech.stop() : Promise.resolve()
+  return nativeStop
 }
 
 export async function prepareRecording() {
