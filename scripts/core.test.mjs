@@ -202,13 +202,13 @@ test('resolveSpeechMode preserves offline en-IN and falls back gracefully on oth
     allowNetwork: false,
   }), { offline: true, locale: 'en-US', mode: 'offline-fallback' })
 
-  // Android 12 or ROMs reporting no offline packs fall back to system recognition.
+  // Android 12 or ROMs reporting no offline packs may use system recognition with opt-in.
   assert.deepEqual(resolveSpeechMode({
     requestedLocale: 'en-IN',
     available: true,
     installedLanguages: [],
     systemLanguages: ['en-US'],
-    allowNetwork: false,
+    allowNetwork: true,
   }), { offline: false, locale: 'en-US', mode: 'system' })
 
   assert.deepEqual(resolveSpeechMode({
@@ -216,8 +216,16 @@ test('resolveSpeechMode preserves offline en-IN and falls back gracefully on oth
     available: true,
     installedLanguages: [],
     systemLanguages: [],
-    allowNetwork: false,
+    allowNetwork: true,
   }), { offline: false, locale: 'en-IN', mode: 'system' })
+
+  assert.throws(() => resolveSpeechMode({
+    requestedLocale: 'en-IN',
+    available: true,
+    installedLanguages: [],
+    systemLanguages: ['en-IN', 'en-US'],
+    allowNetwork: false,
+  }), /could not verify an offline English speech pack/)
 
   // Device with no speech service at all gives a clear offline-listening message.
   assert.throws(() => resolveSpeechMode({

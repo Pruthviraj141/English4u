@@ -325,17 +325,14 @@ export function resolveSpeechMode(input: {
     return { offline: true, locale: fallbackOffline, mode: 'offline-fallback' }
   }
 
-  // 3. No offline English pack reported (Android <=12, unsupported ROMs, or pack missing):
-  //    fall back gracefully to standard Android system recognition when available.
+  // System recognizers can ignore EXTRA_PREFER_OFFLINE. Use one only with opt-in.
+  if (!input.allowNetwork && (input.available || system.some(isEnglishLocale))) {
+    throw new Error('Android could not verify an offline English speech pack. Install one for offline practice, or enable Allow system recognition in Settings.')
+  }
+
   if (input.available || system.some(isEnglishLocale)) {
     const systemMatch = system.length ? pickEnglishLocale(system, requested) : requested
-    if (systemMatch) {
-      return { offline: false, locale: systemMatch, mode: 'system' }
-    }
-    if (input.allowNetwork) {
-      return { offline: false, locale: requested, mode: 'system' }
-    }
-    throw new Error('Choose an English recognition language supported by your phone in Settings.')
+    return { offline: false, locale: systemMatch ?? requested, mode: 'system' }
   }
 
   throw new Error('Android speech recognition is unavailable on this device. You can still listen to all sentences offline.')
