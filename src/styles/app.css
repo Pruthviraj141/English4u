@@ -1461,9 +1461,15 @@ main {
   color: var(--danger);
 }
 
-.word.substitution {
+.word.substitution,
+.word.tentative {
   background: var(--amber);
   color: var(--amber-ink);
+}
+
+.word.tentative {
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
 }
 
 .source-link {
@@ -2555,6 +2561,18 @@ main {
   color: var(--teal);
   background: var(--mint);
 }
+
+.live-word.heard-live,
+.live-word.heard-uncertain,
+.live-word.heard-different {
+  text-decoration: underline;
+  text-underline-offset: .19em;
+  text-decoration-thickness: .075em;
+}
+
+.live-word.heard-live { text-decoration-color: var(--teal); }
+.live-word.heard-uncertain { text-decoration: underline dotted var(--amber-ink); }
+.live-word.heard-different { text-decoration: underline dashed var(--muted); }
 
 :root[data-theme="dark"] .live-word.matched {
   color: #ffffff;

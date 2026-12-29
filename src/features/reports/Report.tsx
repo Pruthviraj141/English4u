@@ -18,6 +18,7 @@ export interface Attempt {
   speech: string
   seconds: number
   evaluated: ReturnType<typeof align>
+  finalTranscript?: boolean
   recording?: string
   recorded?: boolean
   recordingWindow?: boolean
@@ -174,19 +175,20 @@ export function Report({ config, attempts, planned, endNotice, voices, reduced, 
       <CoachFeedback coach={coach} mode={config.mode} name={name} attempts={attempts} />
     </Suspense>}
     <section className="section"><h2>{guided ? 'Sentence review' : config.mode === 'free' ? 'Your transcript' : 'Review your practice'}</h2>
-      <p className="supporting">{guided ? 'Word match compares your recognised transcript with the reference. This measures which words were recognised.' : 'Transcripts are temporary. Review the words the recogniser captured.'}</p>
+      <p className="supporting">{guided ? 'Word match compares the recogniser’s transcript with the sentence. It can miss or mishear words, and it cannot assess pronunciation or accent.' : 'Transcripts are temporary. Review the words the recogniser captured.'}</p>
       {!attempts.length && <p className="supporting">No attempts were captured.</p>}
       {(unlimited ? attempts.slice(0, visibleAttempts) : attempts).map((attempt, index) => <article className="card review-card" key={attempt.item.id}>
         <header><h3>{index + 1}. {attempt.item.text}</h3>{config.mode === 'shadowing' && <Button className="icon-button" aria-label="Play reference" disabled={!native} onClick={() => void playback(attempt)}><Volume2 size={19} aria-hidden /></Button>}</header>
         {attempt.recording && <Button className="secondary" onClick={() => void playback(attempt, true)}><Headphones size={17} aria-hidden />{playing === `${attempt.item.id}-true` ? 'Stop playback' : 'Play my attempt'}</Button>}
         {attempt.evaluated ? <>
           <p className="match-label">{attempt.evaluated.score}% word match</p>
+          {attempt.finalTranscript === false && <p className="supporting">Android returned a partial transcript.</p>}
           <div className="word-edits">
             {attempt.evaluated.edits.map((edit, i) => <span key={i} className={`word ${edit.kind}`} aria-label={edit.kind === 'match' ? edit.expected : `${edit.kind}: ${edit.expected ?? ''} ${edit.heard ?? ''}`}>
-              {edit.kind === 'extra' ? `+ ${edit.heard}` : edit.kind === 'missing' ? `− ${edit.expected}` : edit.kind === 'substitution' ? `${edit.expected} → ${edit.heard}` : edit.expected}
+              {edit.kind === 'extra' ? `+ ${edit.heard}` : edit.kind === 'missing' ? `− ${edit.expected}` : edit.kind === 'substitution' || edit.kind === 'tentative' ? `${edit.expected} → ${edit.heard}` : edit.expected}
             </span>)}
           </div>
-          <p className="supporting">− Missing · + Additional · → Recognised as</p>
+          <p className="supporting">− Missing · + Additional · → Recognised as{attempt.evaluated.edits.some(edit => edit.kind === 'tentative') && ' · Some words sounded alike or were ambiguous'}</p>
         </> : guided && <p className="supporting">{attempt.skipped ? 'Skipped · unevaluated' : 'No recognised words · unevaluated'}</p>}
         {guided && attempt.speech && <details><summary>Recognised wording</summary><p className="transcript">{attempt.speech}</p></details>}
         {config.mode !== 'shadowing' && <p className="transcript">{attempt.speech || (attempt.skipped ? 'Skipped' : 'No transcript captured.')}</p>}

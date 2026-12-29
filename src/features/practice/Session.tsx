@@ -230,18 +230,12 @@ export function Session({ id, config, items: initialItems, settings, voices, par
   function finishSession(results: Attempt[]) {
     if (stageRef.current === 'completed') return
     stop()
-    // Defer word-level alignment until session/level completion for zero-lag turns.
-    const scored = shadow
-      ? results.map(result => result.skipped || result.evaluated || !result.speech
-        ? result
-        : { ...result, evaluated: align(result.item.text, result.speech) })
-      : results
     move('completed')
     waitingForBatch.current = false
     setExit(false)
-    setAttempts(scored)
-    recordProgress(scored, unlimited || scored.length >= itemsRef.current.length)
-    if (scored.some(result => result.speech || result.recorded)) tap(settings.haptics)
+    setAttempts(results)
+    recordProgress(results, unlimited || results.length >= itemsRef.current.length)
+    if (results.some(result => result.speech || result.recorded)) tap(settings.haptics)
   }
   function forgetRecording(result: Attempt | null) {
     if (!result?.recording) return
@@ -314,20 +308,22 @@ export function Session({ id, config, items: initialItems, settings, voices, par
       journey?.onAccepted(result.item.id)
       recordProgress([...attemptsRef.current, result], false)
     }
-    if (firstConfirmation && !result.skipped) {
+    const needsReview = result.finalTranscript === false || (result.evaluated?.score ?? 100) < 100
+    if (firstConfirmation && !result.skipped && !needsReview) {
       comboRef.current++
       const combo = comboRef.current
       const text = combo >= 5 ? `${combo} in a row!` : combo === 3 ? '3 in a row!' : praisePool[(combo - 1) % praisePool.length]
       setCoachPop({ id: ++popSeq.current, text, combo })
       playDing(settings.sound !== false)
-    } else if (result.skipped) {
+    } else if (result.skipped || needsReview) {
       comboRef.current = 0
+      setCoachPop(null)
     }
     move('review')
     if (!config.auto && config.mode !== 'free') return
     const token = operation.current
     // Comfortable human pace: let the green check, ding, and +1 register before advancing.
-    await delay(shadow ? 720 : 620)
+    await delay(shadow ? needsReview ? 1800 : 720 : 620)
     if (operation.current === token && stageRef.current === 'review') advance(result)
   }
   const attemptFor = (turn: LessonItem): Attempt => ({
@@ -522,6 +518,7 @@ export function Session({ id, config, items: initialItems, settings, voices, par
       let recoveries = 0
       let shadowText = ''
       let shadowSeconds = 0
+    let shadowFinal = true
       let startAfter = playback
       while (valid()) {
         if (finishRequested.current || (!shadow && secondsLeft() < .5)) {
@@ -545,7 +542,11 @@ export function Session({ id, config, items: initialItems, settings, voices, par
           targetText: shadow ? turn.text : undefined,
           previousText: shadowText,
           noSpeechMs: shadowText ? 3000 : undefined,
-          onTiming: (event, nativeMs) => { if (valid()) timing?.mark(event, nativeMs) },
+          onTiming: (event, nativeMs) => {
+            if (!valid()) return
+            timing?.mark(event, nativeMs)
+            if (event === 'drainRequested' && stageRef.current === 'listening') move('processing')
+          },
           onPartial: text => {
             if (!valid()) return
             setLiveSpeech(joinSpeechTurns(shadowText, text))
@@ -565,9 +566,11 @@ export function Session({ id, config, items: initialItems, settings, voices, par
             if (!shadowText && result.endedNaturally && shouldContinueShadowing(turn.text, speech)) {
               shadowText = speech
               shadowSeconds = result.seconds
+              shadowFinal = result.final
               continue
             }
-            await confirm({ item: turn, speech, seconds: shadowSeconds + result.seconds, evaluated: config.auto ? null : align(turn.text, speech) })
+            await confirm({ item: turn, speech, seconds: shadowSeconds + result.seconds,
+              evaluated: align(turn.text, speech), finalTranscript: shadowFinal && result.final })
             return
           }
           setLiveSpeech('')
@@ -590,7 +593,8 @@ export function Session({ id, config, items: initialItems, settings, voices, par
             throw failure
           }
           if (shadowText) {
-            await confirm({ item: turn, speech: shadowText, seconds: shadowSeconds, evaluated: config.auto ? null : align(turn.text, shadowText) })
+            await confirm({ item: turn, speech: shadowText, seconds: shadowSeconds,
+              evaluated: align(turn.text, shadowText), finalTranscript: shadowFinal })
             return
           }
           if (finishRequested.current || (!shadow && secondsLeft() < .5)) {
@@ -601,10 +605,10 @@ export function Session({ id, config, items: initialItems, settings, voices, par
           if (config.mode === 'interview' && promptSpeech.current) { await confirm(attemptFor(turn)); return }
           pause()
           setError(promptSpeech.current
-            ? 'Take your time. Tap Start when you’re ready to continue.'
+            ? 'Take your time. Tap Resume when you’re ready to continue.'
             : shadow
-              ? 'Didn’t catch anything. Tap Start to try again, or Replay to hear it.'
-              : 'Didn’t catch anything. Tap Start when you’re ready.')
+              ? 'Didn’t catch anything. Tap Resume to try again, or Replay to hear it.'
+              : 'Didn’t catch anything. Tap Resume when you’re ready.')
           return
         }
         if (finishRequested.current && promptSpeech.current) { await confirm(attemptFor(turn)); return }
@@ -649,8 +653,10 @@ export function Session({ id, config, items: initialItems, settings, voices, par
   const leave = () => { pause(); setExit(true) }
   const showText = !shadow || config.subtitles
   const phrases = isJourney && shadow ? item.text.split(/(?<=[,;]) +/) : []
-  const liveProgress = shadow && ['preparing', 'listening', 'review'].includes(stage) && liveSpeech
+  const liveProgress = shadow && ['preparing', 'listening', 'processing', 'review'].includes(stage) && liveSpeech
     ? sentenceProgress(item.text, liveSpeech) : null
+  const reviewNeedsAttention = stage === 'review' && !!pending &&
+    (pending.finalTranscript === false || (pending.evaluated?.score ?? 100) < 100)
   const renderLiveText = () => {
     if (!showText) return 'Listen for the full sentence'
     if (!shadow) return item.text
@@ -662,9 +668,13 @@ export function Session({ id, config, items: initialItems, settings, voices, par
         {phrase.split(/(\s+)/).map((chunk, cIdx) => {
           if (/^\s+$/.test(chunk)) return chunk
           const tokenCount = words(chunk).length
-          const matched = tokenCount > 0 && liveProgress?.flags.slice(wordIndex, wordIndex + tokenCount).every(Boolean)
+          const states = liveProgress?.states.slice(wordIndex, wordIndex + tokenCount)
+          const status = !states?.length ? '' : states.every(state => state === 'exact')
+            ? stage === 'review' && pending?.finalTranscript !== false ? ' matched' : ' heard-live'
+            : states.includes('tentative') ? ' heard-uncertain'
+              : stage === 'review' || wordIndex < (liveProgress?.lastTarget ?? -1) ? ' heard-different' : ''
           wordIndex += tokenCount
-          return <span key={cIdx} className={`live-word${matched ? ' matched' : ''}`}>{chunk}</span>
+          return <span key={cIdx} className={`live-word${status}`}>{chunk}</span>
         })}
       </span>
     ))
@@ -750,7 +760,7 @@ export function Session({ id, config, items: initialItems, settings, voices, par
         </div>
         <VoiceWave mode={stage === 'listening' ? 'listening' : stage === 'playing' ? 'playing' : 'idle'} />
         <p className="listen-state" role="status">{dot && <i aria-hidden />}{along && stage === 'playing' ? 'Speak along' : cloud && stage === 'listening' ? 'Recording for cloud transcription' : loadingNarration ? 'Getting audio ready…' : stageCopy[stage]}</p>
-        <p className="supporting control-note" role={error ? 'status' : undefined}>{error || (!native ? 'Open the Android app to practise aloud.' : along ? 'Headphones recommended' : cloud && stage === 'listening' ? 'Record for at least 10 seconds, then finish.' : stage === 'listening' && liveProgress ? (liveProgress.isComplete ? 'Finishing up…' : `${liveProgress.matched}/${liveProgress.total} words matched`) : wordCount ? `${wordCount} recognised words` : speechNotice)}</p>
+        <p className="supporting control-note" role={error ? 'status' : undefined}>{error || (!native ? 'Open the Android app to practise aloud.' : along ? 'Headphones recommended' : cloud && stage === 'listening' ? 'Record for at least 10 seconds, then finish.' : stage === 'review' && pending?.finalTranscript === false ? 'Android returned a partial transcript.' : stage === 'review' && pending?.evaluated ? `${pending.evaluated.score}% transcript match` : stage === 'listening' && liveProgress ? `${liveProgress.matched}/${liveProgress.total} words recognised so far` : wordCount ? `${wordCount} recognised words` : speechNotice)}</p>
       </div>
       <div className="session-actions">
         {shadow && !along && config.replay !== false && <Button className="secondary" disabled={!native || stage === 'countdown' || savingTurn}
@@ -766,7 +776,7 @@ export function Session({ id, config, items: initialItems, settings, voices, par
         {(!shadow || cloud) && stage !== 'review' && <Button className="secondary"
           disabled={stage === 'processing' || (stage !== 'listening' && !wordCount)} onClick={finishPrompt}>Finish answer</Button>}
         {stage === 'review' && pending && !config.auto && <Button className="primary" onClick={() => advance(pending)}>{index + 1 >= items.length ? 'See report' : 'Next'} <ArrowRight size={17} aria-hidden /></Button>}
-        {stage === 'review' && pending && !config.auto && <Button className="secondary" onClick={() => { forgetRecording(pending); resetTurn(); move('ready'); void run(item) }}><RotateCcw size={17} aria-hidden /> Retry</Button>}
+        {stage === 'review' && pending && (!config.auto || reviewNeedsAttention) && <Button className="secondary" onClick={() => { stop(); forgetRecording(pending); resetTurn(); move('ready'); void run(item) }}><RotateCcw size={17} aria-hidden /> Retry</Button>}
         {stage === 'error' && cloud && <Button className="secondary" onClick={() => { setNativeOverride(true); void run(item, false, true) }}>Use Android recognition</Button>}
       </div>
       <Button className="text-button full end-session" onClick={leave}>Finish session</Button>

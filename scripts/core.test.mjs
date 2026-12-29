@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { align, words } from '../src/lib/scoring.ts'
-import { COMPLETE_TRANSCRIPT_CAP_MS, NO_SPEECH_TIMEOUT_MS, adaptiveVoiceThresholds, combineTranscript, endpointSilenceMs, fuzzyTokenMatch, isSentenceLikelyComplete, matchedWordFlags, pickBestCandidate, resolveSpeechMode, sentenceProgress, shouldContinueShadowing, joinSpeechTurns } from '../src/lib/speech-endpoint.ts'
+import { COMPLETE_TRANSCRIPT_CAP_MS, NO_SPEECH_TIMEOUT_MS, adaptiveVoiceThresholds, endpointSilenceMs, isSentenceLikelyComplete, resolveSpeechMode, sentenceProgress, shouldContinueShadowing, joinSpeechTurns } from '../src/lib/speech-endpoint.ts'
 import { nextStage } from '../src/features/practice/state.ts'
 
 const data = name => JSON.parse(readFileSync(new URL(`../src/data/${name}.json`, import.meta.url)))
@@ -143,26 +143,16 @@ test('sentence-aware speech endpointing prevents premature mid-sentence cutoff',
   assert.equal(endpointSilenceMs(true, 9, false, 0.8), 1800)
   // A complete tail waits briefly. Near-complete partial results keep listening.
   assert.equal(sentenceProgress(target, 'I really enjoy walking in the park after work every evening').isInstantDone, true)
-  assert.equal(sentenceProgress(target, 'I really enjoy walking in park after work every evenin').isInstantDone, true)
-  assert.equal(isSentenceLikelyComplete(target, 'I really enjoy walking in park after work every evening'), true)
+  assert.equal(sentenceProgress(target, 'I really enjoy walking in park after work every evenin').isInstantDone, false)
+  assert.equal(isSentenceLikelyComplete(target, 'I really enjoy walking in park after work every evening'), false)
   assert.equal(endpointSilenceMs(true, 11, true, 1), 650)
   assert.equal(endpointSilenceMs(true, 10, true, .86), 950)
-  assert.equal(fuzzyTokenMatch('weather', 'whether'), true)
-  assert.equal(pickBestCandidate('I forgot to check the weather.', [
-    'I forgot to check the feather',
-    'I forgot to check the weather',
-  ]), 'I forgot to check the weather')
   assert.equal(isSentenceLikelyComplete(target, 'I really enjoy walking in the park after work every'), false)
   assert.equal(isSentenceLikelyComplete('The report is on the desk near my other desk.', 'The report is on the desk'), false)
   assert.equal(shouldContinueShadowing(target, 'I really enjoy walking in the park'), true)
   assert.equal(shouldContinueShadowing(target, 'I really enjoy walking in the park after work every evening'), false)
   assert.equal(joinSpeechTurns('I will send', 'the file after lunch.'), 'I will send the file after lunch.')
-  assert.equal(joinSpeechTurns('I will send', 'I will send the file shortly.'), 'I will send the file shortly.')
-  // Fuzzy token matching handles minor Android recognition differences.
-  assert.equal(fuzzyTokenMatch('evening', 'evenin'), true)
-  assert.equal(fuzzyTokenMatch('walked', 'walk'), true)
-  assert.equal(fuzzyTokenMatch('okay', 'ok'), true)
-  assert.equal(fuzzyTokenMatch('going', 'gonna'), true)
+  assert.equal(joinSpeechTurns('I will send', 'I will send the file shortly.'), 'I will send I will send the file shortly.')
   // Short sentences require full completion.
   assert.equal(isSentenceLikelyComplete('Good morning.', 'Good'), false)
   assert.equal(sentenceProgress('Good morning.', 'Good morning').isInstantDone, true)
@@ -173,14 +163,27 @@ test('sentence-aware speech endpointing prevents premature mid-sentence cutoff',
   const noisy = adaptiveVoiceThresholds(0.24)
   assert.ok(noisy.on > quiet.on && noisy.hold > quiet.hold)
   assert.ok(quiet.on >= 0.18 && noisy.on <= 0.42)
-  // Segmented transcripts combine cleanly without losing earlier words.
-  assert.deepEqual(combineTranscript('I went home', ['and made tea']), { accumulated: 'I went home', text: 'I went home and made tea' })
-  assert.deepEqual(combineTranscript('I went home', undefined), { accumulated: 'I went home', text: 'I went home' })
-  assert.deepEqual(combineTranscript('I went home', ['ignored'], 'I went home and cooked dinner'), { accumulated: 'I went home and cooked dinner', text: 'I went home and cooked dinner' })
-  assert.deepEqual(matchedWordFlags('I like warm tea', 'i like tea'), [true, true, false, true])
-  assert.deepEqual(matchedWordFlags("I've got two files", 'I have got 2 files'), [true, true, true, true])
-  assert.deepEqual(matchedWordFlags("We would take the metro", "we'd take the metro"), [true, true, true, true, true])
-  assert.deepEqual(matchedWordFlags('Please send the correct form', 'please send the form'), [true, true, true, false, true])
+
+})
+
+test('live and final word alignment share ordered evidence without upgrading near matches', () => {
+  assert.deepEqual(sentenceProgress('I like warm tea', 'i like tea').states, ['exact', 'exact', 'missing', 'exact'])
+  assert.deepEqual(sentenceProgress("I've got two files", 'I have got 2 files').states, Array(4).fill('exact'))
+  assert.equal(align("I can’t go", 'I can not go').score, 100)
+  assert.equal(align('I can go', 'I cannot go').score < 100, true)
+  assert.equal(isSentenceLikelyComplete('I can go', 'I cannot go'), false)
+  assert.equal(align('We would take the metro', "we'd take the metro").score, 100)
+  assert.equal(align('I would read it', "I'd read it").states[1], 'tentative')
+  assert.equal(align('I forgot the weather', 'I forgot the whether').states.at(-1), 'tentative')
+  assert.equal(align('I forgot the weather', 'I forgot the whether').score, 75)
+  assert.ok(align('Bring twenty-one files', 'Bring 21 files').score === 100)
+  assert.equal(align('Raise it by twenty percent', 'Raise it by 20%').score, 100)
+  assert.notEqual(align('The temperature is minus five', 'The temperature is 5').score, 100)
+  assert.deepEqual(sentenceProgress('Please send the correct form', 'please send the form').states,
+    ['exact', 'exact', 'exact', 'missing', 'exact'])
+  assert.equal(align('I will wait', "I won't — I will wait").edits.filter(edit => edit.kind === 'extra').length, 3)
+  assert.equal(align('Go go now', 'go now').edits.filter(edit => edit.kind === 'missing').length, 1)
+  assert.notEqual(align('She walked home', 'She walks home').score, 100)
 })
 
 test('resolveSpeechMode preserves offline en-IN and falls back gracefully on other devices', () => {
