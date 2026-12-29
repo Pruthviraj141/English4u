@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { countPractice, practiceTotals } from '../src/lib/practice-totals.ts'
 import { align, words } from '../src/lib/scoring.ts'
 import { COMPLETE_TRANSCRIPT_CAP_MS, NO_SPEECH_TIMEOUT_MS, adaptiveVoiceThresholds, endpointSilenceMs, isSentenceLikelyComplete, resolveSpeechMode, sentenceProgress, shouldContinueShadowing, joinSpeechTurns } from '../src/lib/speech-endpoint.ts'
 import { nextStage } from '../src/features/practice/state.ts'
@@ -292,4 +293,22 @@ test('unlimited refill waits without opening the microphone and can pause or fin
   assert.equal(nextStage('paused', 'refilling'), 'refilling')
   assert.equal(nextStage('refilling', 'ready'), 'ready')
   assert.equal(nextStage('refilling', 'completed'), 'completed')
+})
+
+test('practice totals persist effort incrementally while keeping partial results out of the score', () => {
+  const totals = practiceTotals()
+  for (let turn = 0; turn < 25; turn++) {
+    countPractice(totals, { speech: 'Synthetic transcript', seconds: 2, evaluated: { score: 80 } }, '2026-12-30')
+  }
+  countPractice(totals, { speech: 'Partial transcript', seconds: 1, evaluated: { score: 25 }, finalTranscript: false }, '2026-12-31')
+  countPractice(totals, { speech: '', seconds: 0, evaluated: null, skipped: true }, '2026-12-31')
+  assert.equal(totals.completed, 26)
+  assert.equal(totals.seconds, 51)
+  assert.equal(totals.scores / totals.scored, 80)
+  assert.deepEqual(totals.days['2026-12-31'], { completed: 1, seconds: 1 })
+  const snapshot = { ...totals, days: { ...totals.days } }
+  countPractice(snapshot, { speech: 'Pending correction', seconds: 3, evaluated: { score: 100 } }, '2026-12-31')
+  assert.equal(snapshot.completed, 27)
+  assert.equal(totals.completed, 26)
+  assert.equal(totals.days['2026-12-31'].completed, 1)
 })

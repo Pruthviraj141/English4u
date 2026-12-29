@@ -101,7 +101,7 @@ export function Settings({ settings, onChange, onClear, voices, onBackDialog }: 
       {renderToggle('network', 'Allow system recognition', 'When offline recognition is unavailable, your Android speech provider may send audio over the network.')}
       {native && <details onToggle={event => { if (event.currentTarget.open) setVoiceTimings(voiceTimingSnapshot()) }}>
         <summary>Recent voice timings</summary>
-        <p className="supporting">App and Android event times use separate clocks. These readings stay on this screen until you close the app.</p>
+        <p className="supporting">App and Android event times use separate clocks. The app keeps the last 10 turns in memory until it closes.</p>
         {voiceTimings.length > 0
           ? <pre style={{ maxHeight: '16rem', overflow: 'auto', fontSize: '.75rem' }} tabIndex={0}>{JSON.stringify(voiceTimings, null, 2)}</pre>
           : <p className="supporting">Speak in a practice session to collect timing readings.</p>}

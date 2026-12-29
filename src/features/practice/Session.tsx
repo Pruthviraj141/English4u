@@ -5,6 +5,7 @@ import { m } from 'motion/react'
 import { mascotTier, SparkBurst, VoiceWave } from '../../components/Illustration'
 import { Button, IconButton, Sheet, modeInfo, spring } from '../../components/ui'
 import { topics, type LessonItem } from '../../data/content'
+import { countPractice, practiceTotals } from '../../lib/practice-totals'
 import { align, words } from '../../lib/scoring'
 import { joinSpeechTurns, sentenceProgress, shouldContinueShadowing } from '../../lib/speech-endpoint'
 import { beginVoiceTiming } from '../../lib/voice-timing'
@@ -55,12 +56,14 @@ export function Session({ id, config, items: initialItems, settings, voices, par
   const comboRef = useRef(0)
   const stageRef = useRef<Stage>('ready')
   const attemptsRef = useRef<Attempt[]>([])
+  const totalsRef = useRef(practiceTotals())
   const pendingRef = useRef<Attempt | null>(null)
   const indexRef = useRef(0)
   const remainingRef = useRef(config.minutes * 60)
   const turnClock = useRef<number | null>(null)
   const promptSpeech = useRef('')
   const promptSeconds = useRef(0)
+  const promptFinal = useRef(true)
   const narratorDone = useRef(false)
   const countedDown = useRef(false)
   const nativeTarget = useRef<SpeechResolution | null>(null)
@@ -207,6 +210,7 @@ export function Session({ id, config, items: initialItems, settings, voices, par
   function resetTurn() {
     promptSpeech.current = ''
     promptSeconds.current = 0
+    promptFinal.current = true
     pendingRef.current = null
     remainingRef.current = config.minutes * 60
     narratorDone.current = false
@@ -217,20 +221,18 @@ export function Session({ id, config, items: initialItems, settings, voices, par
     setLiveSpeech('')
     setError('')
   }
-  function recordProgress(results: Attempt[], finished: boolean) {
-    const practiced = results.filter(result => !result.skipped && (result.speech || result.recorded))
-    if (!practiced.length) return
-    const scores = practiced.flatMap(result => result.evaluated ? [result.evaluated.score] : [])
-    const days: NonNullable<Aggregate['days']> = {}
-    for (const result of practiced) {
-      const date = result.day ?? dayKey()
-      const value = days[date] ?? { completed: 0, seconds: 0 }
-      days[date] = { completed: value.completed + 1, seconds: value.seconds + result.seconds }
-    }
+  function recordProgress(finished: boolean, pendingAttempt?: Attempt) {
+    const today = dayKey()
+    const totals = { ...totalsRef.current, days: { ...totalsRef.current.days } }
+    // An accepted attempt can be saved before automatic advance, while the same
+    // sentence can still be retried. Append it to durable totals only on advance.
+    if (pendingAttempt) countPractice(totals, pendingAttempt, today)
+    if (!totals.completed) return
     onComplete({
-      id, mode: config.mode, date: dayKey(), planned: unlimited ? results.length : itemsRef.current.length, completed: practiced.length, finished, days,
-      seconds: practiced.reduce((sum, result) => sum + result.seconds, 0),
-      ...(scores.length ? { score: Math.round(scores.reduce((sum, value) => sum + value, 0) / scores.length) } : {}),
+      id, mode: config.mode, date: today,
+      planned: unlimited ? attemptsRef.current.length + Number(!!pendingAttempt) : itemsRef.current.length,
+      completed: totals.completed, finished, days: totals.days, seconds: totals.seconds,
+      ...(totals.scored ? { score: Math.round(totals.scores / totals.scored) } : {}),
     })
   }
   function finishSession(results: Attempt[]) {
@@ -240,7 +242,8 @@ export function Session({ id, config, items: initialItems, settings, voices, par
     waitingForBatch.current = false
     setExit(false)
     setAttempts(results)
-    recordProgress(results, unlimited || results.length >= itemsRef.current.length)
+    recordProgress(unlimited || results.length >= itemsRef.current.length,
+      results.length > attemptsRef.current.length ? results.at(-1) : undefined)
     if (results.some(result => result.speech || result.recorded)) tap(settings.haptics)
   }
   function forgetRecording(result: Attempt | null) {
@@ -280,15 +283,16 @@ export function Session({ id, config, items: initialItems, settings, voices, par
   }
   function advance(result: Attempt, continueAutomatically = config.auto || config.mode === 'free') {
     if (stageRef.current === 'completed' || waitingForBatch.current || itemsRef.current[indexRef.current].id !== result.item.id) return
-    const updated = [...attemptsRef.current, result]
-    attemptsRef.current = updated
+    const updated = attemptsRef.current
+    updated.push(result)
+    countPractice(totalsRef.current, result, dayKey())
     if (indexRef.current + 1 >= itemsRef.current.length) {
       if (!unlimited || !onRefill) {
         if (unlimited) setEndNotice('You’ve reached the end of the fresh sentences in this selection. Choose another topic to keep going.')
         finishSession(updated)
         return
       }
-      recordProgress(updated, false)
+      recordProgress(false)
       stop()
       resetTurn()
       waitingForBatch.current = true
@@ -296,7 +300,7 @@ export function Session({ id, config, items: initialItems, settings, voices, par
       void refill()
       return
     }
-    recordProgress(updated, false)
+    recordProgress(false)
     stop(true)
     indexRef.current++
     setIndex(indexRef.current)
@@ -312,7 +316,7 @@ export function Session({ id, config, items: initialItems, settings, voices, par
     setPending(result)
     if ((journey || unlimited) && firstConfirmation && !result.skipped && (words(result.speech).length > 0 || result.recorded)) {
       journey?.onAccepted(result.item.id)
-      recordProgress([...attemptsRef.current, result], false)
+      recordProgress(false, result)
     }
     const needsReview = result.finalTranscript === false || (result.evaluated?.score ?? 100) < 100
     if (firstConfirmation && !result.skipped && !needsReview) {
@@ -333,7 +337,7 @@ export function Session({ id, config, items: initialItems, settings, voices, par
     if (operation.current === token && stageRef.current === 'review') advance(result)
   }
   const attemptFor = (turn: LessonItem): Attempt => ({
-    item: turn, speech: promptSpeech.current, seconds: promptSeconds.current, evaluated: null,
+    item: turn, speech: promptSpeech.current, seconds: promptSeconds.current, evaluated: null, finalTranscript: promptFinal.current,
   })
   function secondsLeft() {
     const elapsed = turnClock.current === null ? 0 : (performance.now() - turnClock.current) / 1000
@@ -347,13 +351,14 @@ export function Session({ id, config, items: initialItems, settings, voices, par
         ? prepareRecording().then(() => { recordingAllowed.current = true })
         : prepareSpeech(settings.locale, settings.network).then(resolution => {
           nativeTarget.current = resolution
-          setSpeechNotice(resolution.mode === 'system' ? 'Using system speech recognition' : '')
+          setSpeechNotice(resolution.mode === 'system' ? 'Using Android system recognition'
+            : resolution.mode === 'offline-fallback' ? `Using the installed ${resolution.locale} offline pack` : '')
         }))
         .finally(() => { requestingPermission.current = false; preflight.current = null })
     }
     await preflight.current
   }
-  async function recordTurn(turn: LessonItem, useCloud: boolean, valid: () => boolean) {
+  async function recordTurn(turn: LessonItem, useCloud: boolean, valid: () => boolean, playNarrator: () => Promise<void>) {
     recorderStart.current = beginRecording(useCloud)
     await recorderStart.current
     if (!valid()) return
@@ -386,8 +391,7 @@ export function Session({ id, config, items: initialItems, settings, voices, par
     void meter()
     try {
       if (along) {
-        move('playing')
-        await say(turn.text, voices, config.voice, config.rate, narration)
+        await playNarrator()
       } else {
         if (!shadow && turnClock.current === null) turnClock.current = performance.now()
         move('listening')
@@ -522,7 +526,7 @@ export function Session({ id, config, items: initialItems, settings, voices, par
         await playback
         if (!valid()) return
         if (micError) throw micError
-        await recordTurn(turn, useCloud, valid)
+        await recordTurn(turn, useCloud, valid, playNarrator)
         return
       }
       // Subscriptions can be installed during narration, with the audio gate still closed.
@@ -589,6 +593,7 @@ export function Session({ id, config, items: initialItems, settings, voices, par
           setLiveSpeech('')
           promptSpeech.current = [promptSpeech.current, result.text].filter(Boolean).join(' ')
           promptSeconds.current += result.seconds
+          promptFinal.current &&= result.final
           setWordCount(words(promptSpeech.current).length)
         } catch (failure) {
           if (!valid()) return
@@ -602,7 +607,11 @@ export function Session({ id, config, items: initialItems, settings, voices, par
             continue
           }
           if (!(failure instanceof NoSpeech)) {
-            if (failure instanceof RecognitionInterrupted && recoveries++ === 0 && !finishRequested.current) continue
+            if (failure instanceof RecognitionInterrupted && recoveries++ === 0 && !finishRequested.current) {
+              await playback
+              if (!valid()) return
+              continue
+            }
             throw failure
           }
           if (shadowText) {

@@ -70,7 +70,7 @@ export function Report({ config, attempts, planned, endNotice, voices, reduced, 
   const timed = completed.filter(attempt => !attempt.recordingWindow && !!attempt.speech && attempt.seconds >= 1)
   const timedWords = timed.reduce((sum, attempt) => sum + words(attempt.speech).length, 0)
   const timedSeconds = timed.reduce((sum, attempt) => sum + attempt.seconds, 0)
-  const scoreList = completed.flatMap(attempt => attempt.evaluated ? [attempt.evaluated.score] : [])
+  const scoreList = completed.flatMap(attempt => attempt.evaluated && attempt.finalTranscript !== false ? [attempt.evaluated.score] : [])
   const score = scoreList.length ? Math.round(scoreList.reduce((sum, value) => sum + value, 0) / scoreList.length) : null
   const hasSpeaking = completed.some(attempt => !!attempt.speech || !!attempt.recorded)
   const wpm = timedSeconds >= 10 && timedWords > 0 ? Math.round(timedWords * 60 / timedSeconds) : null
@@ -181,7 +181,7 @@ export function Report({ config, attempts, planned, endNotice, voices, reduced, 
         <header><h3>{index + 1}. {attempt.item.text}</h3>{config.mode === 'shadowing' && <Button className="icon-button" aria-label="Play reference" disabled={!native} onClick={() => void playback(attempt)}><Volume2 size={19} aria-hidden /></Button>}</header>
         {attempt.recording && <Button className="secondary" onClick={() => void playback(attempt, true)}><Headphones size={17} aria-hidden />{playing === `${attempt.item.id}-true` ? 'Stop playback' : 'Play my attempt'}</Button>}
         {attempt.evaluated ? <>
-          <p className="match-label">{attempt.evaluated.score}% word match</p>
+          <p className="match-label">{attempt.evaluated.score}% {attempt.finalTranscript === false ? 'match in partial transcript' : 'word match'}</p>
           {attempt.finalTranscript === false && <p className="supporting">Android returned a partial transcript.</p>}
           <div className="word-edits">
             {attempt.evaluated.edits.map((edit, i) => <span key={i} className={`word ${edit.kind}`} aria-label={edit.kind === 'match' ? edit.expected : `${edit.kind}: ${edit.expected ?? ''} ${edit.heard ?? ''}`}>
@@ -191,7 +191,10 @@ export function Report({ config, attempts, planned, endNotice, voices, reduced, 
           <p className="supporting">− Missing · + Additional · → Recognised as{attempt.evaluated.edits.some(edit => edit.kind === 'tentative') && ' · Some words sounded alike or were ambiguous'}</p>
         </> : guided && <p className="supporting">{attempt.skipped ? 'Skipped · unevaluated' : 'No recognised words · unevaluated'}</p>}
         {guided && attempt.speech && <details><summary>Recognised wording</summary><p className="transcript">{attempt.speech}</p></details>}
-        {config.mode !== 'shadowing' && <p className="transcript">{attempt.speech || (attempt.skipped ? 'Skipped' : 'No transcript captured.')}</p>}
+        {config.mode !== 'shadowing' && <>
+          {attempt.finalTranscript === false && <p className="supporting">Android returned a partial transcript.</p>}
+          <p className="transcript">{attempt.speech || (attempt.skipped ? 'Skipped' : 'No transcript captured.')}</p>
+        </>}
         {'outline' in attempt.item && attempt.item.outline && <details><summary>Reference answer outline</summary><p>{attempt.item.outline}</p></details>}
         {'sourceUrl' in attempt.item && attempt.item.sourceUrl && <a className="source-link" href={attempt.item.sourceUrl} target="_blank" rel="noreferrer">Tatoeba · {attempt.item.contributor} · {attempt.item.license}</a>}
       </article>)}
