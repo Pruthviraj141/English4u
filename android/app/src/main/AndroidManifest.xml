@@ -11,7 +11,7 @@
     <application
         android:allowBackup="false"
         android:icon="@drawable/english4u_icon"
-        android:label="@string/app_name"
+        android:label="${displayName}"
         android:roundIcon="@drawable/english4u_icon"
         android:supportsRtl="true"
         android:theme="@style/AppTheme">

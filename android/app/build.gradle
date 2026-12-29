@@ -1,5 +1,7 @@
 apply plugin: 'com.android.application'
 
+def voicePreview = providers.gradleProperty('english4uVoicePreview').orElse('false').get().toBoolean()
+
 android {
     namespace = "com.pruthviraj.english4u"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -9,6 +11,7 @@ android {
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1
         versionName "1.0"
+        manifestPlaceholders = [displayName: "@string/app_name"]
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -17,6 +20,14 @@ android {
         }
     }
     buildTypes {
+        debug {
+            if (voicePreview) {
+                // Keep the installable test APK alongside the existing app and its progress.
+                applicationIdSuffix ".voicepreview"
+                versionNameSuffix "-voice-preview"
+                manifestPlaceholders.displayName = "English4u Voice Preview"
+            }
+        }
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'

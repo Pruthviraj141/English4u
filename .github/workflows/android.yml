@@ -2,7 +2,7 @@ name: English4u Android
 
 on:
   push:
-    branches: [main, english4u-phase-2]
+    branches: [main, english4u-phase-2, overnight/english4u-voice-20261230]
     paths-ignore:
       - 'PROJECT_STATUS.md'
       - '.github/workflows/narration.yml'
@@ -71,6 +71,8 @@ jobs:
       - run: npx --no-install cap sync android
       - name: Assemble debug APK
         working-directory: android
+        env:
+          VOICE_PREVIEW: ${{ github.ref == 'refs/heads/overnight/english4u-voice-20261230' }}
         run: |
           cat > "$RUNNER_TEMP/maven-mirror.init.gradle" <<'EOF'
           def mirrorUrl = "https://maven-central.storage-download.googleapis.com/maven2/"
@@ -83,12 +85,12 @@ jobs:
             repositories { maven { url mirrorUrl } }
           }
           EOF
-          ./gradlew --no-daemon --init-script "$RUNNER_TEMP/maven-mirror.init.gradle" assembleDebug
+          ./gradlew --no-daemon --init-script "$RUNNER_TEMP/maven-mirror.init.gradle" assembleDebug "-Penglish4uVoicePreview=$VOICE_PREVIEW"
       - name: Confirm voice packs are in the APK
         run: python scripts/check-narration.py android/app/build/outputs/apk/debug/app-debug.apk
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: English4u-Daily-Practice-APK
+          name: ${{ github.ref == 'refs/heads/overnight/english4u-voice-20261230' && 'English4u-Voice-Preview-APK' || 'English4u-Daily-Practice-APK' }}
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
