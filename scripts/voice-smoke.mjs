@@ -213,7 +213,7 @@ try {
   for (const reduced of [false, true]) {
     const page = await launch({ width: 360, reduced })
     const stage = await startDaily(page, 'Travel', true)
-    await expect(stage.locator('.speaking-scene')).toHaveAttribute('data-scene', 'travel')
+    await expect(stage.locator('.vocabulary-object').first()).toBeVisible()
     await expect(stage).toHaveAttribute('data-pose', 'narrating')
     await expect(stage.locator('.mascot-narrate')).toBeVisible()
     if (!reduced) await shot(page, '360-travel-narrating')
@@ -273,7 +273,7 @@ try {
   ]) {
     const page = await launch({ width: 390, ...variant })
     const stage = await startDaily(page, variant.topic)
-    await expect(stage.locator('.speaking-scene')).toHaveAttribute('data-scene', variant.scene)
+    await expect(stage.locator('.vocabulary-object').first()).toBeVisible()
     await expect(stage).toHaveAttribute('data-pose', 'listening')
     expect(await page.evaluate(() => window.voiceFixture.events.find(item => item.event === 'arm').buffered)).toBe(variant.available)
     await shot(page, `390-${variant.scene}-listening`)

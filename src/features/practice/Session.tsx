@@ -752,6 +752,7 @@ export function Session({ id, config, items: initialItems, settings, voices, par
           pose={pose}
           mediaPlaying={mediaPlaying}
           heard={!!liveProgress?.matched || wordCount > 0}
+          transcript={liveSpeech}
           tier={mascotTier(journey ? journey.level.number - 1 + (journey.completed === 10 ? 1 : 0) : 0)}
           onReplay={canReplay ? replayReference : undefined}
           cueOpen={cueOpen}

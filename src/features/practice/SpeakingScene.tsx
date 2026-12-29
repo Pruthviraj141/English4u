@@ -1,22 +1,13 @@
-import { memo } from 'react'
+import { memo, useState } from 'react'
 import { Lightbulb, Volume2 } from 'lucide-react'
 import { FlyingSky, Illustration, type MascotTier } from '../../components/Illustration'
+import { composeScene, sceneTermObserved } from '../../lib/scene-catalog'
+import { VocabularyObject } from './VocabularyObject'
 import './speaking-scene.css'
 
-type Scene = 'travel' | 'food' | 'study' | 'work' | 'nature' | 'conversation'
+type Scene = ReturnType<typeof composeScene>['scene']
 type Pose = 'narrating' | 'preparing' | 'listening' | 'processing' | 'success' | 'retry' | 'paused' | 'idle'
 
-const topicScenes: Record<string, Scene> = {
-  travel: 'travel', food: 'food', college: 'study', workplace: 'work',
-  hr: 'work', technology: 'work', technical: 'work', nature: 'nature',
-}
-const sceneWords: [Scene, RegExp][] = [
-  ['nature', /\b(cat|kitten|dog|puppy|birds?|garden|forest|butterfl(?:y|ies))\b/i],
-  ['travel', /\b(train|flight|airport|suitcase|passport|boarding|platform)\b/i],
-  ['food', /\b(tea|coffee|lunch|dinner|breakfast|kitchen|recipe|bakery|fruit)\b/i],
-  ['study', /\b(college|student|campus|lecture|notebook|book|exam)\b/i],
-  ['work', /\b(office|project|interview|laptop|spreadsheet)\b/i],
-]
 const faces = {
   narrating: 'narrate', preparing: 'think', listening: 'attentive', processing: 'think',
   success: 'celebrate', retry: 'encourage', paused: 'rest', idle: 'idle',
@@ -93,7 +84,7 @@ function SceneProp({ scene }: { scene: Scene }) {
   }
 }
 
-export const SpeakingScene = memo(function SpeakingScene({ topic, text, pose, mediaPlaying, heard, tier, onReplay, onCue, cueOpen }: {
+export const SpeakingScene = memo(function SpeakingScene({ topic, text, pose, mediaPlaying, heard, tier, onReplay, onCue, cueOpen, transcript = '' }: {
   topic: string
   text: string
   pose: Pose
@@ -103,8 +94,12 @@ export const SpeakingScene = memo(function SpeakingScene({ topic, text, pose, me
   onReplay?: () => void
   onCue?: () => void
   cueOpen: boolean
+  transcript?: string
 }) {
-  const scene = topicScenes[topic] ?? sceneWords.find(([, pattern]) => pattern.test(text))?.[0] ?? 'conversation'
+  const composition = composeScene(text, topic)
+  const { scene } = composition
+  const [selected, setSelected] = useState('')
+  const interactive = ['idle', 'paused', 'retry', 'success'].includes(pose)
   const expression = pose === 'narrating' && !mediaPlaying ? 'think' : faces[pose]
   return <div className="speaking-scene" data-scene={scene} data-pose={pose} data-heard={heard || undefined}>
     <FlyingSky variant="session" active={mediaPlaying || pose === 'success'} />
@@ -125,6 +120,19 @@ export const SpeakingScene = memo(function SpeakingScene({ topic, text, pose, me
       stroke="var(--scene-ink)" strokeWidth="2.6" strokeLinejoin="round" strokeLinecap="round">
       <SceneProp scene={scene} />
     </svg>
+    <div className="vocabulary-objects" aria-label="Sentence picture cues">
+      {composition.objects.map(object => <button key={object.kind} type="button"
+        className="vocabulary-object" data-observed={sceneTermObserved(object.terms, transcript) || undefined}
+        disabled={!interactive} aria-label={`Picture cue for ${object.terms.join(', ') || object.kind}`}
+        aria-expanded={selected === object.kind}
+        onClick={() => setSelected(selected === object.kind ? '' : object.kind)}>
+        <VocabularyObject kind={object.kind} />
+        <span>{object.terms[0] || 'Speaking cue'}</span>
+      </button>)}
+    </div>
+    {interactive && selected && <p className="scene-vocabulary-cue" role="status">
+      {composition.objects.find(object => object.kind === selected)?.cue}
+    </p>}
     {onCue && <button className="scene-cue-button" type="button" aria-label="Show practice cue" aria-expanded={cueOpen} onClick={onCue}>
       <Lightbulb size={18} aria-hidden />
     </button>}

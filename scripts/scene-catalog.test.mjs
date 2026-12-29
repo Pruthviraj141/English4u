@@ -1,0 +1,29 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { composeScene, sceneTermObserved } from '../src/lib/scene-catalog.ts'
+
+test('sentence objects follow actual wording before broad topic defaults', () => {
+  assert.equal(composeScene('My cat sleeps beside the notebook.', 'travel').scene, 'nature')
+  assert.deepEqual(composeScene('The dog waits beside the train.', 'food').objects.map(item => item.kind), ['dog', 'train'])
+  assert.equal(sceneTermObserved(['train'], 'I missed the training'), false)
+  assert.equal(sceneTermObserved(['train'], 'I missed the train'), true)
+})
+
+test('every bundled sentence and prompt receives bounded deterministic picture cues', t => {
+  const read = name => JSON.parse(readFileSync(new URL(`../src/data/${name}.json`, import.meta.url)))
+  const texts = [...read('sentences'), ...read('conversation'), ...read('prompts'),
+    ...read('connected').flatMap(item => item.lines.map(([text]) => ({ text, topic: item.topic }))),
+    ...Object.entries(read('daily')).flatMap(([topic, texts]) => texts.map(text => ({ topic, text }))),
+    ...read('journey').chapters.flatMap(chapter => chapter.levels.flatMap(level => level.sentences))]
+  let contextual = 0
+  const kinds = new Set()
+  for (const item of texts) {
+    const scene = composeScene(item.text, item.topic || '')
+    assert.deepEqual(scene, composeScene(item.text, item.topic || ''))
+    assert.ok(scene.objects.length >= 1 && scene.objects.length <= 3)
+    contextual += Number(scene.contextual)
+    scene.objects.forEach(object => kinds.add(object.kind))
+  }
+  t.diagnostic(`${texts.length} entries covered; ${contextual} explicit vocabulary compositions; ${texts.length - contextual} context fallbacks; ${kinds.size} object kinds.`)
+})

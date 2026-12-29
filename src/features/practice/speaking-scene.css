@@ -439,3 +439,55 @@
   }
   .speaking-stage :is(.spark-burst, .flying-sky) { display: none; }
 }
+
+.speaking-scene { margin-bottom: 60px; }
+.vocabulary-objects {
+  position: absolute;
+  top: 100%;
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+  width: 100%;
+}
+.vocabulary-object {
+  display: grid;
+  grid-template-columns: 35px minmax(0, 1fr);
+  align-items: center;
+  gap: 3px;
+  max-width: 31%;
+  min-height: 48px;
+  padding: 3px;
+  color: var(--ink);
+  border-bottom: 2px solid transparent;
+  font-size: .68rem;
+  text-align: left;
+}
+.vocabulary-object svg { width: 35px; color: #293c3d; }
+.vocabulary-object span { overflow-wrap: anywhere; }
+.vocabulary-object:disabled { opacity: 1; }
+.vocabulary-object[data-observed="true"] { border-bottom-color: var(--stage-mic); }
+.vocabulary-object[data-observed="true"] svg { animation: object-recognised .4s ease-out; }
+.scene-vocabulary-cue {
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 5;
+  background: var(--surface);
+  color: var(--ink);
+  padding: 7px 10px;
+  border: 1px solid var(--stage-border);
+  border-radius: 12px;
+  font-size: .76rem;
+}
+[data-pose="narrating"] .object-train { animation: object-travel 1.4s ease-in-out 2; }
+[data-pose="narrating"] .object-plane { animation: scene-flight-in .9s ease-out both; }
+[data-pose="narrating"] .object-tail { transform-origin: 58px 54px; animation: object-wag .4s ease-in-out 4 alternate; }
+[data-pose="narrating"] .object-cat { transform-origin: 40px 60px; animation: object-stretch 1.5s ease-in-out; }
+[data-pose="narrating"] .object-wing { transform-origin: 30px 39px; animation: object-wag .5s ease-in-out 4 alternate; }
+[data-pose="narrating"] .object-clock-hand { transform-origin: 40px 35px; animation: object-clock 1.8s ease-out; }
+[data-pose="narrating"] .object-steam { animation: scene-steam 1s ease-out 2; }
+[data-pose="narrating"] .object-book { transform-origin: 40px 60px; animation: object-stretch 1.4s ease-out; }
+@keyframes object-recognised { 45% { transform: translateY(-3px); } }
+@keyframes object-travel { 50% { transform: translateX(4px); } }
+@keyframes object-wag { to { transform: rotate(12deg); } }
+@keyframes object-stretch { 50% { transform: scale(1.08, .9); } }
+@keyframes object-clock { to { transform: rotate(30deg); } }
