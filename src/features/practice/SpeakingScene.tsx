@@ -84,7 +84,7 @@ function SceneProp({ scene }: { scene: Scene }) {
   }
 }
 
-export const SpeakingScene = memo(function SpeakingScene({ topic, text, pose, mediaPlaying, heard, tier, onReplay, onCue, cueOpen, transcript = '' }: {
+export const SpeakingScene = memo(function SpeakingScene({ topic, text, pose, mediaPlaying, heard, tier, onReplay, onCue, cueOpen, transcript = '', showWords = true }: {
   topic: string
   text: string
   pose: Pose
@@ -95,11 +95,12 @@ export const SpeakingScene = memo(function SpeakingScene({ topic, text, pose, me
   onCue?: () => void
   cueOpen: boolean
   transcript?: string
+  showWords?: boolean
 }) {
   const composition = composeScene(text, topic)
   const { scene } = composition
   const [selected, setSelected] = useState('')
-  const interactive = ['idle', 'paused', 'retry', 'success'].includes(pose)
+  const interactive = pose === 'idle' || pose === 'paused' || pose === 'retry'
   const expression = pose === 'narrating' && !mediaPlaying ? 'think' : faces[pose]
   return <div className="speaking-scene" data-scene={scene} data-pose={pose} data-heard={heard || undefined}>
     <FlyingSky variant="session" active={mediaPlaying || pose === 'success'} />
@@ -121,13 +122,13 @@ export const SpeakingScene = memo(function SpeakingScene({ topic, text, pose, me
       <SceneProp scene={scene} />
     </svg>
     <div className="vocabulary-objects" aria-label="Sentence picture cues">
-      {composition.objects.map(object => <button key={object.kind} type="button"
+      {composition.objects.map((object, index) => <button key={object.kind} type="button"
         className="vocabulary-object" data-observed={sceneTermObserved(object.terms, transcript) || undefined}
-        disabled={!interactive} aria-label={`Picture cue for ${object.terms.join(', ') || object.kind}`}
+        disabled={!interactive} aria-label={showWords ? `Picture cue for ${object.terms.join(', ') || object.kind}` : `Picture cue ${index + 1}`}
         aria-expanded={selected === object.kind}
         onClick={() => setSelected(selected === object.kind ? '' : object.kind)}>
         <VocabularyObject kind={object.kind} />
-        <span>{object.terms[0] || 'Speaking cue'}</span>
+        {showWords && <span>{object.terms[0] || 'Speaking cue'}</span>}
       </button>)}
     </div>
     {interactive && selected && <p className="scene-vocabulary-cue" role="status">

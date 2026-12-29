@@ -17,6 +17,10 @@ export function VocabularyObject({ kind }: { kind: ObjectKind }) {
     : kind === 'letter' ? <><rect x="8" y="18" width="64" height="42" rx="7" fill="#c9ddeb"/><path d="m9 22 31 22 31-22M10 58l20-20m40 20L50 38"/><path d="M29 8h22" stroke="#e4ac6b"/></>
     : kind === 'bag' ? <><path d="M25 24V17a15 15 0 0 1 30 0v7"/><path d="M15 24h50l5 40H10Z" fill="#edbb88"/><path d="M25 29v8m30-8v8"/></>
     : kind === 'ball' ? <g className="object-ball"><circle cx="40" cy="37" r="27" fill="#fff1c9"/><path d="m40 25 12 9-5 14H33l-5-14Zm0 0V10m12 24 14-7m-19 21 9 13m-23-13-9 13m4-27-14-7"/></g>
+    : kind === 'checklist' ? <><rect x="17" y="13" width="46" height="52" rx="7" fill="#e4d3f4"/><rect x="28" y="7" width="24" height="14" rx="4" fill="#fcddb1"/><path className="object-check" d="m24 34 4 4 6-8m-10 20 4 4 6-8" stroke="#28665e"/><path d="M41 34h14m-14 16h14"/></>
+    : kind === 'calendar' ? <><rect x="11" y="16" width="58" height="47" rx="7" fill="#ffe5be"/><path d="M11 31h58M24 9v14m32-14v14M23 42h2m13 0h2m13 0h2M23 53h2m13 0h2"/><circle cx="54" cy="53" r="6" fill="#e59696"/></>
+    : kind === 'map' ? <><path d="m8 19 20-7 24 8 20-8v42l-20 8-24-8-20 7Z" fill="#c8e1ac"/><path d="M28 12v42m24-34v42"/><path d="M15 46c19-19 33 8 49-19" stroke="#317d79" strokeDasharray="4 5"/><circle cx="65" cy="25" r="4" fill="#ec9696"/></>
+    : kind === 'computer' ? <><rect x="14" y="12" width="52" height="37" rx="5" fill="#b4d8e8"/><path d="M7 59 14 49h52l7 10v4H7Z" fill="#ddd0ef"/><path d="m31 23-7 6 7 6m18-12 7 6-7 6m-6-13-6 15M30 56h20"/></>
     : kind === 'idea' ? <><path d="M28 50c0-12-12-12-12-27 0-27 48-27 48 0 0 15-12 15-12 27Z" fill="#ffda85"/><path d="M29 56h22m-19 7h16M34 50V31l6 5 6-5v19M8 9l-5-5m69 5 5-5"/></>
     : <><path d="M9 14h41q10 0 10 10v14q0 10-10 10H30L16 60l2-12q-9 0-9-10Z" fill="#bee4d9"/><path d="M50 34h15q8 0 8 8v10q0 9-9 9l1 9-12-9H41q-8 0-8-8v-5" fill="#d4bce9"/><path d="M23 28h23m-23 9h14m16 9h9"/></>}
   </svg>

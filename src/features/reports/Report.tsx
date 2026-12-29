@@ -59,6 +59,7 @@ export function Report({ config, attempts, planned, endNotice, voices, reduced, 
 }) {
   const reducedMotion = useReducedMotion()
   const [playing, setPlaying] = useState('')
+  const activePlayback = useRef('')
   const [visibleAttempts, setVisibleAttempts] = useState(40)
   const [message, setMessage] = useState('')
   const [focusOnly, setFocusOnly] = useState(false)
@@ -75,9 +76,10 @@ export function Report({ config, attempts, planned, endNotice, voices, reduced, 
   const score = scoreList.length ? Math.round(scoreList.reduce((sum, value) => sum + value, 0) / scoreList.length) : null
   const hasSpeaking = completed.some(attempt => !!attempt.speech || !!attempt.recorded)
   const wpm = timedSeconds >= 10 && timedWords > 0 ? Math.round(timedWords * 60 / timedSeconds) : null
-  const focusAttempts = attempts.filter(attempt => !attempt.skipped && attempt.finalTranscript !== false &&
+  const rows = attempts.map((attempt, index) => ({ attempt, number: index + 1 }))
+  const focusAttempts = rows.filter(({ attempt }) => !attempt.skipped && attempt.finalTranscript !== false &&
     attempt.evaluated && attempt.evaluated.score < 100)
-  const shownAttempts = focusOnly ? focusAttempts : attempts
+  const shownAttempts = focusOnly ? focusAttempts : rows
   const guided = config.mode === 'shadowing' && config.approach === 'guided'
   const unlimited = config.mode === 'shadowing' && config.durationMode === 'unlimited'
   const complete = hasSpeaking && (unlimited || completed.length >= planned)
@@ -92,20 +94,26 @@ export function Report({ config, attempts, planned, endNotice, voices, reduced, 
   }, [hasSpeaking, sound])
   useEffect(() => {
     const player = media.current
-    const stopPlayback = () => { playbackId.current++; player?.pause(); void stopVoice().catch(() => {}) }
+    const stopPlayback = () => {
+      playbackId.current++
+      activePlayback.current = ''
+      player?.pause()
+      void stopVoice()
+    }
     const onHidden = () => { if (document.hidden) { stopPlayback(); setPlaying('') } }
     document.addEventListener('visibilitychange', onHidden)
     return () => { document.removeEventListener('visibilitychange', onHidden); stopPlayback() }
   }, [])
   async function playback(attempt: Attempt, recording = false) {
     const id = ++playbackId.current
+    const key = `${attempt.item.id}-${recording}`
+    const toggleOff = activePlayback.current === key
+    activePlayback.current = toggleOff ? '' : key
+    setPlaying(activePlayback.current)
     media.current?.pause()
     setMessage('')
     await stopVoice().catch(() => {})
-    if (id !== playbackId.current) return
-    const key = `${attempt.item.id}-${recording}`
-    if (playing === key) { setPlaying(''); return }
-    setPlaying(key)
+    if (id !== playbackId.current || toggleOff) return
     try {
       if (recording && media.current && attempt.recording) {
         media.current.src = attempt.recording
@@ -116,7 +124,7 @@ export function Report({ config, attempts, planned, endNotice, voices, reduced, 
     } catch {
       if (id === playbackId.current) setMessage('Audio couldn’t play. Try again.')
     }
-    if (id === playbackId.current) setPlaying('')
+    if (id === playbackId.current) { activePlayback.current = ''; setPlaying('') }
   }
 
   return <div className="report">
@@ -183,16 +191,24 @@ export function Report({ config, attempts, planned, endNotice, voices, reduced, 
       {guided && focusAttempts.length > 0 && <div className="focus-review card">
         <h3>Give these words another listen</h3>
         <p className="supporting">Tap a sentence’s speaker to hear its full example, then say it again at your own pace.</p>
-        <div className="chips">{[...new Set(focusAttempts.flatMap(attempt => attempt.evaluated!.edits
+        <div className="chips">{[...new Set(focusAttempts.flatMap(({ attempt }) => attempt.evaluated!.edits
           .filter(edit => edit.kind !== 'match' && edit.expected).map(edit => edit.expected!)))].slice(0, 16)
           .map(word => <span className="word tentative" key={word}>{word}</span>)}</div>
-        <Button className="secondary" aria-pressed={focusOnly} onClick={() => { setFocusOnly(value => !value); setVisibleAttempts(40) }}>
-          {focusOnly ? 'Show all sentences' : `Focus on ${focusAttempts.length} sentences`}
+        <Button className="secondary" aria-pressed={focusOnly} onClick={() => {
+          playbackId.current++
+          activePlayback.current = ''
+          setPlaying('')
+          media.current?.pause()
+          void stopVoice()
+          setFocusOnly(value => !value)
+          setVisibleAttempts(40)
+        }}>
+          {focusOnly ? 'Show all sentences' : `Focus on ${focusAttempts.length} ${focusAttempts.length === 1 ? 'sentence' : 'sentences'}`}
         </Button>
       </div>}
       {!attempts.length && <p className="supporting">No attempts were captured.</p>}
-      {(unlimited ? shownAttempts.slice(0, visibleAttempts) : shownAttempts).map((attempt, index) => <article className="card review-card" key={attempt.item.id}>
-        <header><h3>{index + 1}. {attempt.item.text}</h3>{config.mode === 'shadowing' && <Button className="icon-button" aria-label="Play reference" disabled={!native} onClick={() => void playback(attempt)}><Volume2 size={19} aria-hidden /></Button>}</header>
+      {(unlimited ? shownAttempts.slice(0, visibleAttempts) : shownAttempts).map(({ attempt, number }) => <article className="card review-card" key={attempt.item.id}>
+        <header><h3>{number}. {attempt.item.text}</h3>{config.mode === 'shadowing' && <Button className="icon-button" aria-label={playing === `${attempt.item.id}-false` ? 'Stop reference' : 'Play reference'} disabled={!native} onClick={() => void playback(attempt)}><Volume2 size={19} aria-hidden /></Button>}</header>
         {attempt.recording && <Button className="secondary" onClick={() => void playback(attempt, true)}><Headphones size={17} aria-hidden />{playing === `${attempt.item.id}-true` ? 'Stop playback' : 'Play my attempt'}</Button>}
         {attempt.evaluated ? <>
           <p className="match-label">{attempt.evaluated.score}% {attempt.finalTranscript === false ? 'match in partial transcript' : 'word match'}</p>
@@ -214,7 +230,12 @@ export function Report({ config, attempts, planned, endNotice, voices, reduced, 
       </article>)}
       {unlimited && shownAttempts.length > visibleAttempts && <Button className="secondary" onClick={() => setVisibleAttempts(count => count + 40)}>Show more sentences</Button>}
       <p role="status" className="supporting">{message}</p>
-      <audio ref={media} onEnded={() => setPlaying('')} />
+      <audio ref={media} onEnded={event => {
+        if (event.currentTarget.ended && activePlayback.current.endsWith('-true')) {
+          activePlayback.current = ''
+          setPlaying('')
+        }
+      }} />
     </section>
   </div>
 }

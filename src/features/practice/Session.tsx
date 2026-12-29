@@ -10,7 +10,7 @@ import { align, words } from '../../lib/scoring'
 import { joinSpeechTurns, sentenceProgress, shouldContinueShadowing } from '../../lib/speech-endpoint'
 import { beginVoiceTiming } from '../../lib/voice-timing'
 import { beginRecording, cancelPreload, cancelRecording, endRecording, native, preloadNarration, prepareRecording, recordingLevel, say, stopVoice, type Voice } from '../../services/audio'
-import { BufferedSpeechUnavailable, closeBufferedSpeech, listen, NoSpeech, openBufferedSpeech, RecognitionInterrupted, prepareSpeech, type Capture } from '../../services/speech'
+import { BufferedSpeechUnavailable, CaptureSuspended, closeBufferedSpeech, listen, NoSpeech, openBufferedSpeech, RecognitionInterrupted, prepareSpeech, type Capture } from '../../services/speech'
 import type { SpeechResolution } from '../../lib/speech-endpoint'
 import { playDing } from '../../services/sfx'
 import { dayKey, tap, timeLabel, type Aggregate, type SessionConfig, type Settings } from '../../services/storage'
@@ -535,7 +535,7 @@ export function Session({ id, config, items: initialItems, settings, voices, par
       let recoveries = 0
       let shadowText = ''
       let shadowSeconds = 0
-    let shadowFinal = true
+      let shadowFinal = true
       let startAfter = playback
       while (valid()) {
         if (finishRequested.current || (!shadow && secondsLeft() < .5)) {
@@ -605,6 +605,11 @@ export function Session({ id, config, items: initialItems, settings, voices, par
             if (!valid()) return
             bufferedMic.current = Promise.resolve(false)
             continue
+          }
+          if (failure instanceof CaptureSuspended) {
+            pause()
+            setError(failure.message)
+            return
           }
           if (!(failure instanceof NoSpeech)) {
             if (failure instanceof RecognitionInterrupted && recoveries++ === 0 && !finishRequested.current) {
@@ -753,6 +758,7 @@ export function Session({ id, config, items: initialItems, settings, voices, par
           mediaPlaying={mediaPlaying}
           heard={!!liveProgress?.matched || wordCount > 0}
           transcript={liveSpeech}
+          showWords={showText}
           tier={mascotTier(journey ? journey.level.number - 1 + (journey.completed === 10 ? 1 : 0) : 0)}
           onReplay={canReplay ? replayReference : undefined}
           cueOpen={cueOpen}

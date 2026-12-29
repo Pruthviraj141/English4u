@@ -67,6 +67,7 @@ function androidFixture({ available, offline, granted }) {
   window.Audio.prototype = NativeAudio.prototype
 
   const permission = granted ? 'granted' : 'denied'
+  let narration
   const plugins = {
     App: { getState: () => ({ isActive: active }) },
     Preferences: {
@@ -75,15 +76,27 @@ function androidFixture({ available, offline, granted }) {
     },
     Haptics: { impact: () => {} },
     SystemBars: { setStyle: () => {} },
-    TextToSpeech: {
-      getSupportedVoices: () => ({ voices: [] }),
-      stop: () => {},
-      speak: async () => {
+    DeviceNarrator: {
+      getVoices: () => ({ ready: true, voices: [
+        { voiceURI: 'fixture-india-offline', lang: 'en-IN' },
+        { voiceURI: 'fixture-britain-offline', lang: 'en-GB' },
+      ] }),
+      stop: ({ id }) => {
+        if (narration?.id !== id) return
+        const stopped = narration
+        narration = undefined
+        stopped.clip.pause()
+        stopped.reject(new Error('Narration stopped.'))
+      },
+      speak: async ({ id, voiceId }) => {
+        mark('deviceVoice', { voiceId })
         const clip = new Audio('/voice-fixture.mp3')
         await new Promise((resolve, reject) => {
+          narration = { id, clip, reject }
+          clip.addEventListener('playing', () => emit('DeviceNarrator', 'started', { id }), { once: true })
           clip.addEventListener('ended', resolve, { once: true })
           void clip.play().catch(reject)
-        })
+        }).finally(() => { if (narration?.id === id) narration = undefined })
       },
     },
     SpeechRecognition: {
@@ -146,6 +159,12 @@ function androidFixture({ available, offline, granted }) {
     background() {
       active = false
       emit('App', 'appStateChange', { isActive: false })
+    },
+    loseFocus() {
+      if (!current) return
+      const id = current.turnId
+      current = undefined
+      state('stopped', id, { reason: 'error', errorCode: 'AUDIO_FOCUS_LOST' })
     },
     foreground() {
       active = true
@@ -245,6 +264,12 @@ try {
     await expect(stage).toHaveAttribute('data-pose', 'listening')
     await page.getByRole('button', { name: 'Pause practice', exact: true }).click()
     await expect(stage).toHaveAttribute('data-pose', 'paused')
+    const picture = stage.getByRole('button', { name: /Picture cue for/ }).first()
+    await picture.click()
+    await expect(picture).toHaveAttribute('aria-expanded', 'true')
+    await expect(stage.locator('.scene-vocabulary-cue')).toBeVisible()
+    await picture.click()
+    await expect(stage.locator('.scene-vocabulary-cue')).toHaveCount(0)
     const arms = await page.evaluate(() => window.voiceFixture.events.filter(item => item.event === 'arm').length)
     await page.getByRole('button', { name: 'Replay reference with the practice buddy' }).click()
     await expect(stage).toHaveAttribute('data-pose', 'narrating')
@@ -282,6 +307,13 @@ try {
     await expect.poll(() => page.evaluate(() => window.voiceFixture.turnId ?? 0)).toBe(0)
     await page.evaluate(() => window.voiceFixture.foreground())
     await expect(stage).toHaveAttribute('data-pose', 'paused')
+    if (variant.available) {
+      await page.getByRole('button', { name: 'Resume practice', exact: true }).click()
+      await expect(stage).toHaveAttribute('data-pose', 'listening')
+      await page.evaluate(() => window.voiceFixture.loseFocus())
+      await expect(stage.getByText('Audio was interrupted. Tap Resume when you’re ready.')).toBeVisible()
+      expect(await page.evaluate(() => window.voiceFixture.turnId ?? 0)).toBe(0)
+    }
     await page.close()
   }
 
@@ -311,9 +343,22 @@ try {
     return JSON.parse(localStorage.getItem(`CapacitorStorage.journey:${profile}`))?.sentences?.['journey-001']?.length
   })).toBe(1)
   await expect(journeyStage.locator('h1')).not.toHaveText(reference)
+  await expect(journeyStage).toHaveAttribute('data-pose', 'listening')
+  const second = await journeyStage.locator('h1').textContent()
+  await journey.evaluate(second => window.voiceFixture.finish(second.replace(/^\S+/, 'kiwifruit')), second)
+  await expect(journeyStage).toHaveAttribute('data-pose', 'retry')
   await journey.getByRole('button', { name: 'Leave practice' }).click()
   await journey.getByRole('dialog').getByRole('button', { name: 'Finish session' }).click()
   await expect(journey.getByRole('heading', { name: 'Progress saved' })).toBeVisible()
+  await expect(journey.locator('.review-card')).toHaveCount(2)
+  await journey.getByRole('button', { name: 'Focus on 1 sentence', exact: true }).click()
+  await expect(journey.locator('.review-card')).toHaveCount(1)
+  await expect(journey.locator('.review-card h3')).toHaveText(`2. ${second}`)
+  await journey.getByRole('button', { name: 'Play reference' }).click()
+  await expect(journey.getByRole('button', { name: 'Stop reference' })).toBeVisible()
+  await journey.getByRole('button', { name: 'Stop reference' }).click()
+  await journey.getByRole('button', { name: 'Show all sentences' }).click()
+  await expect(journey.locator('.review-card')).toHaveCount(2)
   await shot(journey, '360-journey-progress-saved')
   await journey.close()
 
@@ -339,11 +384,25 @@ try {
     await page.close()
   }
 
-  for (const missing of [{ offline: false, granted: true }, { offline: true, granted: false }]) {
+  const voicePage = await launch()
+  await voicePage.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', { name: 'Settings', exact: true }).click()
+  const voicePicker = voicePage.getByLabel('English voice')
+  await voicePicker.selectOption('fixture-india-offline')
+  await voicePage.getByRole('button', { name: 'Preview voice', exact: true }).click()
+  await expect.poll(() => voicePage.evaluate(() => window.voiceFixture.events.find(item => item.event === 'deviceVoice')?.voiceId))
+    .toBe('fixture-india-offline')
+  await voicePage.getByRole('button', { name: 'Stop preview', exact: true }).click()
+  await voicePicker.selectOption('kokoro:gb')
+  await voicePage.getByRole('button', { name: 'Preview voice', exact: true }).click()
+  await expect(voicePage.getByRole('button', { name: 'Preview voice', exact: true })).toBeEnabled()
+  expect(await voicePage.evaluate(() => window.voiceFixture.events.filter(item => item.event === 'deviceVoice').length)).toBe(1)
+  await voicePage.close()
+
+  for (const missing of [{ offline: false, granted: true }, { offline: false, granted: false }]) {
     const page = await launch(missing)
     const stage = await startDaily(page, 'Food')
     await expect(stage).toHaveAttribute('data-pose', 'retry')
-    await expect(page.getByText(missing.offline ? /Allow microphone access/ : /could not verify an offline English speech pack/)).toBeVisible()
+    await expect(page.getByText(missing.granted ? /could not verify an offline English speech pack/ : /Allow microphone access/)).toBeVisible()
     expect(await page.evaluate(() => window.voiceFixture.events.some(item => item.event === 'arm'))).toBe(false)
     await page.close()
   }

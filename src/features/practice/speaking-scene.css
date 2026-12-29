@@ -491,3 +491,10 @@
 @keyframes object-wag { to { transform: rotate(12deg); } }
 @keyframes object-stretch { 50% { transform: scale(1.08, .9); } }
 @keyframes object-clock { to { transform: rotate(30deg); } }
+[data-pose="narrating"] .object-check { animation: object-check-in .65s ease-out; }
+@keyframes object-check-in { from { opacity: .25; transform: translateY(2px); } }
+@media (prefers-reduced-motion: reduce) {
+  .vocabulary-object svg, .vocabulary-object svg * { animation: none !important; }
+}
+:root[data-reduced="true"] .vocabulary-object svg,
+:root[data-reduced="true"] .vocabulary-object svg * { animation: none !important; }
