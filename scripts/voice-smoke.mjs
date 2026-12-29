@@ -1,0 +1,351 @@
+import { mkdir } from 'node:fs/promises'
+import { chromium, expect } from '@playwright/test'
+
+const output = 'test-results/mobile'
+const url = 'http://127.0.0.1:4173'
+await mkdir(output, { recursive: true })
+const browser = await chromium.launch({ executablePath: process.env.ENGLISH4U_CHROMIUM_PATH })
+
+// A quiet, deterministic WAV reaches the production Audio.play()/ended path.
+// All recognizer data comes from the injected bridge below.
+const rate = 16000
+const fixtureAudio = Buffer.alloc(44 + rate * 2)
+fixtureAudio.write('RIFF', 0)
+fixtureAudio.writeUInt32LE(fixtureAudio.length - 8, 4)
+fixtureAudio.write('WAVEfmt ', 8)
+fixtureAudio.writeUInt32LE(16, 16)
+fixtureAudio.writeUInt16LE(1, 20)
+fixtureAudio.writeUInt16LE(1, 22)
+fixtureAudio.writeUInt32LE(rate, 24)
+fixtureAudio.writeUInt32LE(rate * 2, 28)
+fixtureAudio.writeUInt16LE(2, 32)
+fixtureAudio.writeUInt16LE(16, 34)
+fixtureAudio.write('data', 36)
+fixtureAudio.writeUInt32LE(rate * 2, 40)
+for (let frame = 0; frame < rate; frame++) {
+  const sample = Math.sin(frame * 2 * Math.PI * 234 / rate) * Math.sin(frame * Math.PI / rate) ** 2
+  fixtureAudio.writeInt16LE(Math.round(sample * 250), 44 + frame * 2)
+}
+
+function androidFixture({ available, offline, granted }) {
+  const events = []
+  const subscriptions = new Map()
+  let listenerId = 0
+  let fixtureId = 0
+  crypto.randomUUID = () => `00000000-0000-4000-8000-${String(++fixtureId).padStart(12, '0')}`
+  let current
+  let active = true
+  const mark = (event, details = {}) => events.push({ event, at: performance.now(), ...details })
+  function emit(plugin, eventName, value) {
+    for (const listener of subscriptions.values()) {
+      if (listener.plugin === plugin && listener.eventName === eventName) listener.callback(value)
+    }
+  }
+  const state = (state, turnId, details = {}) => emit('BufferedSpeech', 'listeningState',
+    { state, turnId, nativeMs: performance.now(), ...details })
+  const transcript = (text, final, turnId = current?.turnId) => emit('BufferedSpeech', 'transcript',
+    { text, final, turnId, nativeMs: performance.now() })
+  function finish(text, turnId = current?.turnId) {
+    transcript(text, true, turnId)
+    state('stopped', turnId, { reason: 'results' })
+    if (current?.turnId === turnId) current = undefined
+  }
+  function close(turnId = current?.turnId) {
+    if (!current || current.turnId !== turnId) return
+    mark('close', { turnId })
+    current = undefined
+    state('stopped', turnId, { reason: 'forceStop' })
+  }
+
+  const NativeAudio = window.Audio
+  window.Audio = function (source) {
+    const audio = source === undefined ? new NativeAudio() : new NativeAudio(source)
+    audio.addEventListener('playing', event => mark('playing', { at: event.timeStamp }), { once: true })
+    audio.addEventListener('ended', event => mark('ended', { at: event.timeStamp }), { once: true })
+    return audio
+  }
+  window.Audio.prototype = NativeAudio.prototype
+
+  const permission = granted ? 'granted' : 'denied'
+  const plugins = {
+    App: { getState: () => ({ isActive: active }) },
+    Preferences: {
+      get: ({ key }) => ({ value: localStorage.getItem('CapacitorStorage.' + key) }),
+      set: ({ key, value }) => localStorage.setItem('CapacitorStorage.' + key, value),
+    },
+    Haptics: { impact: () => {} },
+    SystemBars: { setStyle: () => {} },
+    TextToSpeech: {
+      getSupportedVoices: () => ({ voices: [] }),
+      stop: () => {},
+      speak: async () => {
+        const clip = new Audio('/voice-fixture.mp3')
+        await new Promise((resolve, reject) => {
+          clip.addEventListener('ended', resolve, { once: true })
+          void clip.play().catch(reject)
+        })
+      },
+    },
+    SpeechRecognition: {
+      available: () => ({ available: true }),
+      checkPermissions: () => ({ speechRecognition: permission }),
+      requestPermissions: () => ({ speechRecognition: permission }),
+      getSupportedLanguages: () => ({ languages: ['en-IN', 'en-US'] }),
+    },
+    InstalledSpeech: { languages: () => ({ languages: offline ? ['en-IN'] : [] }) },
+    BufferedSpeech: {
+      checkBuffering: () => ({ available }),
+      arm: options => {
+        current = options
+        mark('arm', options)
+        state('armed', current.turnId)
+        if (current.buffered) {
+          state('recognizerReady', current.turnId)
+          transcript('words from the example', false)
+        }
+      },
+      openGate: ({ turnId }) => {
+        if (current?.turnId !== turnId) throw new Error('Wrong turn opened')
+        mark('gate', { turnId })
+        state('gateOpened', turnId)
+        setTimeout(() => {
+          if (current?.turnId !== turnId) return
+          mark('accept', { turnId })
+          state(current.buffered ? 'captureAccepted' : 'recognizerReady', turnId)
+        }, current.buffered ? 5 : 45)
+      },
+      stop: ({ turnId }) => {
+        if (current?.turnId !== turnId) return
+        state('stopped', turnId, { reason: 'userStop' })
+        current = undefined
+      },
+      cancel: ({ turnId }) => close(turnId),
+      close: () => close(),
+    },
+  }
+  window.androidBridge = {}
+  window.Capacitor = {
+    PluginHeaders: Object.entries(plugins).map(([name, methods]) => ({
+      name,
+      methods: [...Object.keys(methods), 'removeListener'].map(method => ({ name: method, rtype: 'promise' }))
+        .concat({ name: 'addListener', rtype: 'callback' }),
+    })),
+    nativeCallback: (plugin, _method, { eventName }, callback) => {
+      subscriptions.set(++listenerId, { plugin, eventName, callback })
+      return listenerId
+    },
+    nativePromise: async (plugin, method, options) => {
+      if (method === 'removeListener') return subscriptions.delete(options.callbackId)
+      return plugins[plugin][method](options)
+    },
+  }
+  window.voiceFixture = {
+    events, finish, transcript,
+    get turnId() { return current?.turnId },
+    meter: level => emit('BufferedSpeech', 'audioLevel', { level, turnId: current?.turnId }),
+    background() {
+      active = false
+      emit('App', 'appStateChange', { isActive: false })
+    },
+    foreground() {
+      active = true
+      emit('App', 'appStateChange', { isActive: true })
+    },
+  }
+}
+
+async function launch({ width = 360, reduced = false, dark = false, available = true, offline = true, granted = true } = {}) {
+  const page = await browser.newPage({
+    viewport: { width, height: 820 }, isMobile: true, hasTouch: true,
+    colorScheme: dark ? 'dark' : 'light', reducedMotion: reduced ? 'reduce' : 'no-preference',
+  })
+  await page.route('**/*.mp3', route => route.fulfill({ contentType: 'audio/wav', body: fixtureAudio }))
+  await page.addInitScript(androidFixture, { available, offline, granted })
+  await expect.poll(async () => { try { return (await page.goto(url))?.status() } catch { return 0 } }).toBe(200)
+  await page.getByRole('textbox', { name: 'Your name' }).fill('Learner')
+  await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  const nav = page.getByRole('navigation', { name: 'Main navigation' })
+  if (dark) {
+    await nav.getByRole('button', { name: 'Settings', exact: true }).click()
+    await page.getByLabel('Theme').selectOption('dark')
+    await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor)).toBe('rgb(0, 0, 0)')
+  }
+  return page
+}
+
+async function startDaily(page, topic, manual = false) {
+  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', { name: 'Practice', exact: true }).click()
+  await page.locator('.practice-shadowing').click()
+  await page.getByRole('button', { name: topic, exact: true }).click()
+  if (manual) {
+    await page.getByText('Practice settings', { exact: true }).click()
+    await page.getByRole('switch', { name: 'Advance automatically' }).uncheck()
+  }
+  await page.getByRole('button', { name: 'Start shadowing' }).click()
+  return page.locator('.speaking-stage')
+}
+
+async function shot(page, filename) {
+  await page.evaluate(() => document.fonts.ready)
+  const width = page.viewportSize().width
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+  await page.screenshot({ path: `${output}/voice-${filename}.png`, animations: 'disabled' })
+}
+
+async function timing(page) {
+  return page.evaluate(() => {
+    const { events } = window.voiceFixture
+    const ended = events.find(item => item.event === 'ended')
+    const gate = events.find(item => item.event === 'gate')
+    const accept = events.find(item => item.event === 'accept')
+    const arm = events.find(item => item.event === 'arm')
+    return {
+      armBeforeEnd: arm.at < ended.at,
+      gateMs: Math.round((gate.at - ended.at) * 10) / 10,
+      acceptedMs: Math.round((accept.at - ended.at) * 10) / 10,
+    }
+  })
+}
+
+try {
+  const samples = []
+  for (const reduced of [false, true]) {
+    const page = await launch({ width: 360, reduced })
+    const stage = await startDaily(page, 'Travel', true)
+    await expect(stage.locator('.speaking-scene')).toHaveAttribute('data-scene', 'travel')
+    await expect(stage).toHaveAttribute('data-pose', 'narrating')
+    await expect(stage.locator('.mascot-narrate')).toBeVisible()
+    if (!reduced) await shot(page, '360-travel-narrating')
+    await expect(stage).toHaveAttribute('data-pose', 'listening')
+    await expect(stage.locator('.mascot-attentive')).toBeVisible()
+    await expect(stage.locator('.heard-live')).toHaveCount(0)
+    const measured = await timing(page)
+    expect(measured.armBeforeEnd).toBe(true)
+    expect(measured.gateMs).toBeGreaterThanOrEqual(0)
+    expect(measured.gateMs).toBeLessThan(300)
+    expect(measured.acceptedMs).toBeLessThan(300)
+    samples.push({ reduced, ...measured })
+    const sentence = await page.locator('.sentence-card h1').textContent()
+    const opening = sentence.split(' ').slice(0, 3).join(' ')
+    await page.evaluate(opening => { window.voiceFixture.transcript(opening, false); window.voiceFixture.meter(.61) }, opening)
+    await expect(stage.locator('.heard-live').first()).toBeVisible()
+    if (!reduced) await shot(page, '360-travel-listening')
+    else {
+      const motion = stage.locator('.scene-prop')
+      await expect(motion).toHaveCSS('animation-name', 'none')
+    }
+    await page.evaluate(sentence => window.voiceFixture.finish('not ' + sentence), sentence)
+    await expect(stage).toHaveAttribute('data-pose', 'retry')
+    await expect(page.getByText(/% transcript match/)).toBeVisible()
+    const old = await page.evaluate(() => window.voiceFixture.events.find(item => item.event === 'arm').turnId)
+    await page.getByRole('button', { name: 'Retry', exact: true }).click()
+    await expect(stage).toHaveAttribute('data-pose', 'listening')
+    await page.evaluate(old => window.voiceFixture.finish('stale words', old), old)
+    await expect(stage).toHaveAttribute('data-pose', 'listening')
+    await page.getByRole('button', { name: 'Pause practice', exact: true }).click()
+    await expect(stage).toHaveAttribute('data-pose', 'paused')
+    const arms = await page.evaluate(() => window.voiceFixture.events.filter(item => item.event === 'arm').length)
+    await page.getByRole('button', { name: 'Replay reference with the practice buddy' }).click()
+    await expect(stage).toHaveAttribute('data-pose', 'narrating')
+    await expect(stage).toHaveAttribute('data-pose', 'idle')
+    if (await page.evaluate(() => window.voiceFixture.events.filter(item => item.event === 'arm').length) !== arms) {
+      throw new Error('Reference replay armed recognition')
+    }
+    await page.getByRole('button', { name: 'Start practice', exact: true }).click()
+    await expect(stage).toHaveAttribute('data-pose', 'listening')
+    await page.evaluate(sentence => window.voiceFixture.finish(sentence), sentence)
+    await expect(stage).toHaveAttribute('data-pose', 'success')
+    if (!reduced) await shot(page, '360-travel-success')
+    await page.getByRole('button', { name: 'Leave practice' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Finish session' }).click()
+    await expect(page.getByRole('heading', { name: 'Practice saved' })).toBeVisible()
+    await expect(page.getByText('100% word match', { exact: true })).toBeVisible()
+    await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('CapacitorStorage.progress'))?.[0]?.score)).toBe(100)
+    await page.close()
+  }
+  console.log('Synthetic media ended → mocked Android gate and capture (ms):', JSON.stringify(samples))
+
+  for (const variant of [
+    { topic: 'Food', scene: 'food', dark: true, reduced: true, available: false },
+    { topic: 'College', scene: 'study', dark: false, reduced: false, available: true },
+    { topic: 'Work', scene: 'work', dark: true, reduced: false, available: true },
+  ]) {
+    const page = await launch({ width: 390, ...variant })
+    const stage = await startDaily(page, variant.topic)
+    await expect(stage.locator('.speaking-scene')).toHaveAttribute('data-scene', variant.scene)
+    await expect(stage).toHaveAttribute('data-pose', 'listening')
+    expect(await page.evaluate(() => window.voiceFixture.events.find(item => item.event === 'arm').buffered)).toBe(variant.available)
+    await shot(page, `390-${variant.scene}-listening`)
+    await page.evaluate(() => window.voiceFixture.background())
+    await expect(stage).toHaveAttribute('data-pose', 'paused')
+    await expect.poll(() => page.evaluate(() => window.voiceFixture.turnId ?? 0)).toBe(0)
+    await page.evaluate(() => window.voiceFixture.foreground())
+    await expect(stage).toHaveAttribute('data-pose', 'paused')
+    await page.close()
+  }
+
+  const silent = await launch({ available: false })
+  const silentStage = await startDaily(silent, 'Food')
+  await expect(silentStage).toHaveAttribute('data-pose', 'listening')
+  await expect(silent.getByText(/Didn’t catch anything/)).toBeVisible({ timeout: 8500 })
+  await expect(silent.getByRole('button', { name: 'Resume practice', exact: true })).toBeEnabled()
+  expect(await silent.evaluate(() => window.voiceFixture.events.filter(item => item.event === 'playing').length)).toBe(1)
+  await silent.getByRole('button', { name: 'Resume practice', exact: true }).click()
+  await expect(silentStage).toHaveAttribute('data-pose', 'listening')
+  expect(await silent.evaluate(() => window.voiceFixture.events.filter(item => item.event === 'playing').length)).toBe(1)
+  await silent.close()
+
+  const journey = await launch()
+  await journey.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', { name: 'Practice', exact: true }).click()
+  await journey.locator('.practice-shadowing + .journey-promo').click()
+  await journey.getByRole('button', { name: /^Level 1,/ }).click()
+  await journey.getByRole('dialog').getByRole('button', { name: 'Start level' }).click()
+  const journeyStage = journey.locator('.speaking-stage')
+  await expect(journeyStage).toHaveAttribute('data-pose', 'listening')
+  const reference = await journeyStage.locator('h1').textContent()
+  await journey.evaluate(reference => window.voiceFixture.finish(reference), reference)
+  await expect(journeyStage).toHaveAttribute('data-pose', 'success')
+  await expect.poll(() => journey.evaluate(() => {
+    const profile = JSON.parse(localStorage.getItem('CapacitorStorage.profileId'))
+    return JSON.parse(localStorage.getItem(`CapacitorStorage.journey:${profile}`))?.sentences?.['journey-001']?.length
+  })).toBe(1)
+  await expect(journeyStage.locator('h1')).not.toHaveText(reference)
+  await journey.getByRole('button', { name: 'Leave practice' }).click()
+  await journey.getByRole('dialog').getByRole('button', { name: 'Finish session' }).click()
+  await expect(journey.getByRole('heading', { name: 'Progress saved' })).toBeVisible()
+  await shot(journey, '360-journey-progress-saved')
+  await journey.close()
+
+  for (const [mode, start] of [['free', 'Start free speaking'], ['interview', 'Start interview practice']]) {
+    const page = await launch()
+    await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', { name: 'Practice', exact: true }).click()
+    await page.locator(`.practice-${mode}`).click()
+    await page.getByRole('button', { name: start, exact: true }).click()
+    const stage = page.locator('.speaking-stage')
+    await expect(stage).toHaveAttribute('data-pose', 'listening')
+    await page.getByRole('button', { name: 'Pause practice', exact: true }).click()
+    await page.getByRole('button', { name: 'Show practice cue', exact: true }).click()
+    await expect(stage.locator('details')).toHaveAttribute('open', '')
+    await page.getByRole('button', { name: 'Resume practice', exact: true }).click()
+    await expect(stage).toHaveAttribute('data-pose', 'listening')
+    await page.evaluate(() => window.voiceFixture.transcript('Here is my practice answer.', false))
+    await expect(stage.getByText('5 recognised words')).toBeVisible()
+    await page.getByRole('button', { name: 'Finish answer' }).click()
+    await expect(stage.getByText('Android returned a partial transcript.')).toBeVisible()
+    await page.getByRole('button', { name: 'Leave practice' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Finish session' }).click()
+    await expect(page.getByText('Here is my practice answer.', { exact: true })).toBeVisible()
+    await page.close()
+  }
+
+  for (const missing of [{ offline: false, granted: true }, { offline: true, granted: false }]) {
+    const page = await launch(missing)
+    const stage = await startDaily(page, 'Food')
+    await expect(stage).toHaveAttribute('data-pose', 'retry')
+    await expect(page.getByText(missing.offline ? /Allow microphone access/ : /could not verify an offline English speech pack/)).toBeVisible()
+    expect(await page.evaluate(() => window.voiceFixture.events.some(item => item.event === 'arm'))).toBe(false)
+    await page.close()
+  }
+} finally {
+  await browser.close()
+}

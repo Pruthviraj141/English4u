@@ -85,9 +85,22 @@ jobs:
             repositories { maven { url mirrorUrl } }
           }
           EOF
-          ./gradlew --no-daemon --init-script "$RUNNER_TEMP/maven-mirror.init.gradle" assembleDebug "-Penglish4uVoicePreview=$VOICE_PREVIEW"
+          tasks=(assembleDebug)
+          if [[ "$VOICE_PREVIEW" == true ]]; then tasks+=(testDebugUnitTest); fi
+          ./gradlew --no-daemon --init-script "$RUNNER_TEMP/maven-mirror.init.gradle" "${tasks[@]}" "-Penglish4uVoicePreview=$VOICE_PREVIEW"
       - name: Confirm voice packs are in the APK
         run: python scripts/check-narration.py android/app/build/outputs/apk/debug/app-debug.apk
+      - name: Verify preview APK signature and install identity
+        if: github.ref == 'refs/heads/overnight/english4u-voice-20261230'
+        shell: bash
+        run: |
+          apk=android/app/build/outputs/apk/debug/app-debug.apk
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          "$tools/apksigner" verify --verbose "$apk"
+          "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/english4u-preview-badging.txt"
+          grep -F "package: name='com.pruthviraj.english4u.voicepreview'" "$RUNNER_TEMP/english4u-preview-badging.txt"
+          grep -F "application-label:'English4u Voice Preview'" "$RUNNER_TEMP/english4u-preview-badging.txt"
+          grep -F "uses-permission: name='android.permission.RECORD_AUDIO'" "$RUNNER_TEMP/english4u-preview-badging.txt"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: ${{ github.ref == 'refs/heads/overnight/english4u-voice-20261230' && 'English4u-Voice-Preview-APK' || 'English4u-Daily-Practice-APK' }}
@@ -123,6 +136,9 @@ jobs:
         run: |
           npm run preview -- --host 127.0.0.1 --port 4173 --strictPort &
           node scripts/visual-smoke.mjs
+          if [[ "$GITHUB_REF" == refs/heads/overnight/english4u-voice-20261230 ]]; then
+            node scripts/voice-smoke.mjs
+          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
