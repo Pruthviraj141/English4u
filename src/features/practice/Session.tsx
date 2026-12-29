@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { App as NativeApp } from '@capacitor/app'
 import { ArrowLeft, ArrowRight, AudioLines, Check, Headphones, Lightbulb, Mic, Pause, Play, RotateCcw, SkipForward, Volume2 } from 'lucide-react'
 import { AnimatePresence, m } from 'motion/react'
-import { FlyingSky, Illustration, SparkBurst, VoiceWave } from '../../components/Illustration'
+import { FlyingSky, Illustration, mascotTier, SparkBurst, VoiceWave } from '../../components/Illustration'
 import { Button, IconButton, Sheet, modeInfo, spring } from '../../components/ui'
 import { topics, type LessonItem } from '../../data/content'
 import { align, words } from '../../lib/scoring'
@@ -721,8 +721,9 @@ export function Session({ id, config, items: initialItems, settings, voices, par
           </m.button>
           <Illustration
             className={`session-companion stage-${stage}`}
+            tier={mascotTier(journey ? journey.level.number - 1 + (journey.completed === 10 ? 1 : 0) : 0)}
             expression={stage === 'review' ? 'celebrate' : stage === 'playing' ? 'listen' : stage === 'listening' ? 'speak' : 'idle'}
-            float={stage === 'listening' || stage === 'playing' || stage === 'ready'}
+            float={stage === 'listening' || stage === 'playing' || stage === 'ready' || stage === 'paused'}
             peek={stage === 'ready' || stage === 'preparing'}
             reveal={stage === 'review'}
           />

@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ArrowLeft, ArrowRight, AudioLines, BookOpen, BriefcaseBusiness, Check, ChevronDown, Clock3, Code2, Compass, GraduationCap, HeartHandshake, House, Map, MessageCircle, MessagesSquare, Mic, Sparkles } from 'lucide-react'
 import { m, useInView, useReducedMotion } from 'motion/react'
-import { FlyingSky, Illustration } from '../../components/Illustration'
+import { FlyingSky, Illustration, mascotLabel, mascotTier } from '../../components/Illustration'
 import { Button, IconButton, Sheet, spring } from '../../components/ui'
 import { chapterFor, chapters, type JourneyLevel } from '../../data/journey'
 import { hasBritishNarration } from '../../services/audio'
@@ -24,6 +24,7 @@ export function JourneyCard({ progress, onOpen, className = '', style }: {
   const card = useRef<HTMLButtonElement>(null)
   const visible = useInView(card, { amount: .15 })
   const completed = completedCount(progress)
+  const tier = mascotTier(completed)
   const suggested = suggestedLevel(progress)
   const started = !!progress.lastLevel
   return <m.button ref={card} className={`journey-promo${className ? ` ${className}` : ''}`} style={style} type="button" onClick={onOpen} whileTap={{ scale: .98 }} transition={spring}>
@@ -36,7 +37,10 @@ export function JourneyCard({ progress, onOpen, className = '', style }: {
         : 'Everyday conversations to confident interviews'}</span>
       <span className="journey-promo-action">{!suggested ? 'Revisit your journey' : started ? 'Continue your journey' : 'Start your journey'} <ArrowRight size={17} aria-hidden /></span>
     </span>
-    <span className="journey-promo-art" aria-hidden><Illustration expression={completed === 100 ? 'celebrate' : 'speak'} float /></span>
+    <span className="journey-promo-art" aria-hidden>
+      <Illustration expression={completed === 100 ? 'celebrate' : 'speak'} tier={tier} float />
+      <span className="character-tier">{mascotLabel(tier)}</span>
+    </span>
     <span className="journey-promo-progress"><span aria-hidden><m.i initial={false} animate={{ scaleX: completed / 100 }} transition={spring} /></span>{completed}/100 levels</span>
   </m.button>
 }
@@ -148,7 +152,10 @@ export function Journey({ progress, animateEntry, reduced, showChapters, british
           <h2>{chapter.title}</h2>
           <p>{chapter.note}</p>
         </div>
-        <Illustration expression={chapterDone === 10 ? 'celebrate' : chapter.id === 'interviews' ? 'interview' : 'listen'} float reveal />
+        <div className="journey-banner-mascot">
+          <Illustration expression={chapterDone === 10 ? 'celebrate' : chapter.id === 'interviews' ? 'interview' : 'listen'} tier={mascotTier(completed)} float reveal />
+          <span className="character-tier">{mascotLabel(mascotTier(completed))}</span>
+        </div>
         <div className="journey-chapter-progress">
           <JourneyMeter value={chapterDone} max={10} /><span>{chapterDone}/10 levels</span>
         </div>

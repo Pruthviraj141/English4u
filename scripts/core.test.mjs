@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { align, words } from '../src/lib/scoring.ts'
-import { NO_SPEECH_TIMEOUT_MS, adaptiveVoiceThresholds, combineTranscript, endpointSilenceMs, fuzzyTokenMatch, isSentenceLikelyComplete, matchedWordFlags, resolveSpeechMode, sentenceProgress, shouldContinueShadowing, joinSpeechTurns } from '../src/lib/speech-endpoint.ts'
+import { COMPLETE_TRANSCRIPT_CAP_MS, NO_SPEECH_TIMEOUT_MS, adaptiveVoiceThresholds, combineTranscript, endpointSilenceMs, fuzzyTokenMatch, isSentenceLikelyComplete, matchedWordFlags, pickBestCandidate, resolveSpeechMode, sentenceProgress, shouldContinueShadowing, joinSpeechTurns } from '../src/lib/speech-endpoint.ts'
 import { nextStage } from '../src/features/practice/state.ts'
 
 const data = name => JSON.parse(readFileSync(new URL(`../src/data/${name}.json`, import.meta.url)))
@@ -134,18 +134,24 @@ test('Fluency Journey contains its complete authored curriculum and valid metada
 test('sentence-aware speech endpointing prevents premature mid-sentence cutoff', () => {
   const target = 'I really enjoy walking in the park after work every evening.'
   assert.equal(NO_SPEECH_TIMEOUT_MS, 6500)
+  assert.equal(COMPLETE_TRANSCRIPT_CAP_MS, 1150)
   // Mid-sentence pause keeps comfortable human breathing room.
   assert.equal(isSentenceLikelyComplete(target, 'I really enjoy'), false)
-  assert.equal(endpointSilenceMs(true, 3, false, 0.3), 3200)
-  assert.equal(endpointSilenceMs(true, 1, false, 0.1), 3600)
-  assert.equal(endpointSilenceMs(true, 6, false, 0.55), 3200)
-  assert.equal(endpointSilenceMs(true, 9, false, 0.8), 2700)
+  assert.equal(endpointSilenceMs(true, 3, false, 0.3), 2400)
+  assert.equal(endpointSilenceMs(true, 1, false, 0.1), 3200)
+  assert.equal(endpointSilenceMs(true, 6, false, 0.55), 2400)
+  assert.equal(endpointSilenceMs(true, 9, false, 0.8), 1800)
   // A complete tail waits briefly. Near-complete partial results keep listening.
   assert.equal(sentenceProgress(target, 'I really enjoy walking in the park after work every evening').isInstantDone, true)
   assert.equal(sentenceProgress(target, 'I really enjoy walking in park after work every evenin').isInstantDone, true)
   assert.equal(isSentenceLikelyComplete(target, 'I really enjoy walking in park after work every evening'), true)
-  assert.equal(endpointSilenceMs(true, 11, true, 1), 1050)
-  assert.equal(endpointSilenceMs(true, 10, true, .86), 1500)
+  assert.equal(endpointSilenceMs(true, 11, true, 1), 650)
+  assert.equal(endpointSilenceMs(true, 10, true, .86), 950)
+  assert.equal(fuzzyTokenMatch('weather', 'whether'), true)
+  assert.equal(pickBestCandidate('I forgot to check the weather.', [
+    'I forgot to check the feather',
+    'I forgot to check the weather',
+  ]), 'I forgot to check the weather')
   assert.equal(isSentenceLikelyComplete(target, 'I really enjoy walking in the park after work every'), false)
   assert.equal(isSentenceLikelyComplete('The report is on the desk near my other desk.', 'The report is on the desk'), false)
   assert.equal(shouldContinueShadowing(target, 'I really enjoy walking in the park'), true)
@@ -161,7 +167,7 @@ test('sentence-aware speech endpointing prevents premature mid-sentence cutoff',
   assert.equal(isSentenceLikelyComplete('Good morning.', 'Good'), false)
   assert.equal(sentenceProgress('Good morning.', 'Good morning').isInstantDone, true)
   // Free speaking stays generous during thinking pauses.
-  assert.equal(endpointSilenceMs(false, 8, false), 3200)
+  assert.equal(endpointSilenceMs(false, 8, false), 2900)
   // Adaptive noise floor catches soft openings while staying above ambient noise.
   const quiet = adaptiveVoiceThresholds(0.05)
   const noisy = adaptiveVoiceThresholds(0.24)

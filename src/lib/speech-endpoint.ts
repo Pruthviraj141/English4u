@@ -18,6 +18,63 @@ const spokenAliases: Record<string, string> = {
   yeah: 'yes',
   nope: 'no',
   ya: 'you',
+  // Common English / Indian-English speech-to-text homophones
+  whether: 'weather',
+  weather: 'whether',
+  their: 'there',
+  there: 'their',
+  hear: 'here',
+  here: 'hear',
+  weak: 'week',
+  week: 'weak',
+  brake: 'break',
+  break: 'brake',
+  write: 'right',
+  right: 'write',
+  weight: 'wait',
+  wait: 'weight',
+  two: 'to',
+  four: 'for',
+  buy: 'by',
+  by: 'buy',
+  know: 'no',
+  sea: 'see',
+  see: 'sea',
+}
+
+/**
+ * Picks the highest-matching transcription hypothesis against the target sentence
+ * (helps significantly for Indian-English accents and homophones when candidate #2/#3
+ * has the exact words).
+ */
+export function pickBestCandidate(target: string, matches?: readonly string[]): string {
+  if (!matches?.length) return ''
+  const cleaned = matches.map(m => m?.trim() ?? '').filter(Boolean)
+  if (!cleaned.length) return ''
+  if (cleaned.length === 1 || !target.trim()) return cleaned[0]
+  const expected = words(target)
+  let best = cleaned[0]
+  let bestScore = -1
+  for (let i = 0; i < cleaned.length; i++) {
+    const candidate = cleaned[i]
+    const actual = words(candidate)
+    const progress = sentenceProgress(target, candidate)
+    let exactCount = 0
+    const used = new Set<number>()
+    for (const token of actual) {
+      const idx = expected.findIndex((exp, j) => !used.has(j) && canonical(exp) === canonical(token))
+      if (idx >= 0) {
+        used.add(idx)
+        exactCount++
+      }
+    }
+    const score = exactCount * 10 + progress.matched * 3 + progress.ratio * 4 - i * 0.25
+    if (score > bestScore) {
+      bestScore = score
+      best = candidate
+    }
+  }
+  return best
 }
 
 /**
@@ -27,12 +84,13 @@ export function combineTranscript(
   accumulated: string,
   matches?: readonly string[],
   accumulatedText?: string,
+  targetText?: string,
 ): { accumulated: string; text: string } {
   const finalCombined = accumulatedText?.trim()
   if (finalCombined) {
     return { accumulated: finalCombined, text: finalCombined }
   }
-  const current = matches?.[0]?.trim() ?? ''
+  const current = targetText ? pickBestCandidate(targetText, matches) : (matches?.[0]?.trim() ?? '')
   const nextAccumulated = accumulated.trim()
   if (!current) {
     return { accumulated: nextAccumulated, text: nextAccumulated }
@@ -176,13 +234,18 @@ export function isSentenceLikelyComplete(target: string, spoken: string): boolea
 
 export const NO_SPEECH_TIMEOUT_MS = 6500
 export const SHADOW_NATIVE_SILENCE_MS = 3500
+/**
+ * Maximum time (ms) to keep listening after the last NEW transcript word once the
+ * target sentence is complete, so ambient room noise never traps the mic open.
+ */
+export const COMPLETE_TRANSCRIPT_CAP_MS = 1150
 
-// Keep thinking pauses open. Shorten the wait only when the final word is aligned.
+// Responsive human-paced timing: keep natural pauses open, close promptly after completion.
 export function endpointSilenceMs(hasTarget: boolean, spokenWordCount: number, complete: boolean, ratio = complete ? 1 : 0): number {
-  if (!hasTarget) return 3200
-  if (complete) return ratio >= .94 ? 1050 : 1500
-  if (spokenWordCount < 2) return 3600
-  return ratio >= .78 ? 2700 : 3200
+  if (!hasTarget) return 2900
+  if (complete) return ratio >= .94 ? 650 : 950
+  if (spokenWordCount < 2) return 3200
+  return ratio >= .78 ? 1800 : 2400
 }
 
 // Native engines can stop mid-sentence even when a longer pause was requested.

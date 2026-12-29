@@ -4,14 +4,17 @@ Branch: `english4u-phase-2` | Repo: `Pruthviraj141/English4u` (Public)
 
 ## Human-Pacing Prompt / Spec (Keep For All Future Changes)
 > English4u is for real humans practising English aloud — never make it robotic.
-> 1. Start the microphone immediately after narration ends and give a subtle haptic cue only when Android confirms `listeningState === 'started'`, so the first word is never missed.
-> 2. If the user says nothing for 5 seconds (`NO_SPEECH_TIMEOUT_MS = 5000`), stop the mic cleanly and pause — never replay the sentence unless the user presses Replay.
-> 3. Never cut off the last word with a 0ms kill: use a natural tail buffer (`750ms` when complete, `1100ms` >=78%, `2200ms` >=45%, `3200ms` <2 words / free speaking) and `allowForSilence: 2200ms` shadowing / `3200ms` free speaking.
-> 4. Hold the green check / ding / `+1` celebration for a warm medium pace (`720ms` shadowing, `620ms` free/interview) before moving to the next card.
-> 5. Defer `align()` scoring until the end of the session/level so card transitions stay smooth.
-> 6. Preserve offline `en-IN` on devices that have it; fall back to another installed offline English pack or Android system recognition on other devices; never block bundled Kokoro audio behind mic failures.
+> 1. Start the microphone immediately after narration ends and give a subtle haptic cue only when Android confirms listening is ready (`ready` / `audioLevel`), so the first word is never missed.
+> 2. If the user says nothing for 6.5s (`NO_SPEECH_TIMEOUT_MS = 6500`), stop cleanly and pause — never replay the sentence unless the user presses Replay.
+> 3. Never clip the last word: use human tail buffers (`650ms` >=94% complete, `950ms` complete, `1800ms` >=78%, `2400ms` mid-sentence, `3200ms` <2 words, `2900ms` free speaking) plus a `1150ms` post-completion transcript cap (`COMPLETE_TRANSCRIPT_CAP_MS`) so ambient noise never traps the mic open.
+> 4. Preserve `BufferedSpeechPlugin.java`, `shouldContinueShadowing()`, `joinSpeechTurns()`, and expanded Daily Practice (100+ intermediate sentences per topic).
+> 5. Preserve offline `en-IN` on devices that have it; fall back gracefully to another offline English pack or Android system recognition on other devices; never block bundled Kokoro audio behind mic failures.
 
 ## Current Situation
-- **Fluency Journey:** 100 levels, 1,000 authored sentences + 464 core lines, all packaged with US (`22,195,584` bytes) and GB (`22,431,600` bytes) Kokoro audio.
-- **v3.3 Human-Paced Speech & No Auto-Replay:** Pending CI build & Pages publish.
-- **Sentence Naturalness Note:** Existing 1,464 sentences keep 100% of their bundled Kokoro audio intact. Any future wording rewrite of `sentences.json` or `journey.json` must be followed by an incremental `narration.yml` run for changed hashes.
+- **v3.4 Speech Accuracy, Noise Handling, Fast Handoff, 1.00x–2.00x Speeds & Character Evolution:**
+  - Multi-hypothesis Indian-English scoring (`maxResults: 3` + `pickBestCandidate` preferring exact matches over fuzzy matches) + expanded homophone aliases (`weather`/`whether`, `their`/`there`, `here`/`hear`, `week`/`weak`, etc.).
+  - Anti-hang completion detection: 2-frame spike rejection (`voicedStreak >= 2`) + `COMPLETE_TRANSCRIPT_CAP_MS = 1150ms` cap once the target sentence is complete.
+  - Faster narration→mic handoff: `muteRecognizerBeep: true` on `SpeechRecognition.start()` + deferred audio media teardown (`setTimeout(..., 0)` in `playClip()`).
+  - Narration speeds expanded to **`1.00× · Default`, `1.25×`, `1.50×`, `1.75×`, `2.00×`** with `preservesPitch = true` (`webkitPreservesPitch = true`).
+  - Character growth tiers (`mascotTier`: `starter` → `rising` star pin → `fluent` sky/gold scarf → `master` floating golden crown) with clear rank pills on Daily Practice (`Home`), `JourneyCard`, Journey chapter banner, and larger `68px` companion mascot in `Session`.
+  - All 8/8 unit tests pass; building Android APK on GitHub Actions.

@@ -2180,10 +2180,61 @@ main {
 
 .session-companion {
   position: absolute;
-  width: 58px;
-  right: -22px;
-  bottom: -2px;
+  width: 68px;
+  right: -28px;
+  bottom: -4px;
   transition: transform .22s cubic-bezier(.25, .85, .35, 1.25);
+}
+
+@media (max-width: 350px) {
+  .session-companion {
+    width: 58px;
+    right: -18px;
+  }
+}
+
+.daily-mascot {
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+  position: relative;
+  z-index: 1;
+}
+
+.character-tier {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: .68rem;
+  font-weight: 800;
+  letter-spacing: .02em;
+  white-space: nowrap;
+  color: var(--teal);
+  background: var(--mint);
+  border: 1px solid color-mix(in srgb, var(--teal) 18%, transparent);
+}
+
+:root[data-theme="dark"] .character-tier {
+  color: #e5e5e5;
+  background: #222;
+  border-color: #3a3a3a;
+}
+
+.mascot-crown {
+  transform-origin: 76px 34px;
+  animation: crown-float 2.4s ease-in-out infinite;
+}
+
+.mascot-pin {
+  transform-origin: 119px 57px;
+  animation: spark-twinkle 2.2s ease-in-out infinite;
+}
+
+@keyframes crown-float {
+  0%, 100% { transform: translateY(0) rotate(-2deg); }
+  50% { transform: translateY(-3px) rotate(2deg); }
 }
 
 .session-companion.stage-listening {
@@ -3222,6 +3273,8 @@ main {
   .mascot-cup,
   .mascot-briefcase,
   .mascot-rays,
+  .mascot-crown,
+  .mascot-pin,
   .bird-wings,
   .plane-trail,
   .spark-spin,
@@ -3244,7 +3297,7 @@ main {
   display: none !important;
 }
 
-:root[data-reduced="true"] :is(.mascot-body, .mascot-eyes, .mascot-mouth, .mascot-note, .mascot-ray, .mascot-spark, .mascot-shadow, .mascot-cup, .mascot-briefcase, .mascot-rays, .bird-wings, .plane-trail, .spark-spin, .stagger-in, .streak-live svg, .report-metrics>div),
+:root[data-reduced="true"] :is(.mascot-body, .mascot-eyes, .mascot-mouth, .mascot-note, .mascot-ray, .mascot-spark, .mascot-shadow, .mascot-cup, .mascot-briefcase, .mascot-rays, .mascot-crown, .mascot-pin, .bird-wings, .plane-trail, .spark-spin, .stagger-in, .streak-live svg, .report-metrics>div),
 :root[data-reduced="true"] .daily-button::after,
 :root[data-reduced="true"] .sentence-card.card-complete::after {
   animation: none !important;

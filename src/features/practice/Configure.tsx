@@ -3,7 +3,7 @@ import { ArrowRight, Headphones } from 'lucide-react'
 import { Button, Segments, Sheet, modeInfo } from '../../components/ui'
 import { availableItems, topics, type Mode, type Sentence } from '../../data/content'
 import { interviewAreas } from '../../data/interview-areas'
-import { rates, voiceName } from '../../screens/Settings'
+import { normalizeRate, rates, voiceName } from '../../screens/Settings'
 import { getAvailableStudioVoices, selectedVoice, type StudioVoice, type Voice } from '../../services/audio'
 import type { SessionConfig } from '../../services/storage'
 
@@ -122,7 +122,7 @@ export function Configure({ config, setConfig, voices, seen, cached, aiReady, bu
           <label className="field">Narrator voice<select value={selectedVoice(config.voice, voices, availableVoices)} onChange={event => setConfig({ voice: event.target.value })}>
             <option value="">Automatic voice</option>{availableVoices.map(voice => <option key={voice.key} value={voice.key}>{voice.label}</option>)}{voices.map(voice => <option key={voice.voiceURI} value={voice.voiceURI}>{voiceName(voice)}</option>)}
           </select></label>
-          <label className="field">Narration speed<select value={Math.min(1, config.rate)} onChange={event => setConfig({ rate: Number(event.target.value) })}>
+          <label className="field">Narration speed<select value={normalizeRate(config.rate)} onChange={event => setConfig({ rate: Number(event.target.value) })}>
             {rates.map(rate => <option key={rate.value} value={rate.value}>{rate.label}</option>)}
           </select></label>
           {mode === 'shadowing' ? <>

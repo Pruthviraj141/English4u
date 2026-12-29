@@ -5,8 +5,8 @@ import { Button, ModeIcon, modeInfo, spring } from '../components/ui'
 import { topics, type Mode } from '../data/content'
 import { activityByDay, dayKey, streak, timeLabel, type Aggregate, type Settings } from '../services/storage'
 import { JourneyCard } from '../features/journey/Journey'
-import type { JourneyProgress } from '../features/journey/progress'
-import { FlyingSky, Illustration } from '../components/Illustration'
+import { completedCount, type JourneyProgress } from '../features/journey/progress'
+import { FlyingSky, Illustration, mascotLabel, mascotTier } from '../components/Illustration'
 
 export const modes = ['shadowing', 'free', 'interview'] as const
 export function Home({ settings, entries, resume, onResume, onStart, onChange, onMode, journey, onJourney }: {
@@ -15,6 +15,8 @@ export function Home({ settings, entries, resume, onResume, onStart, onChange, o
   const seconds = activityByDay(entries)[dayKey()]?.seconds ?? 0
   const goal = settings.goal * 60
   const currentStreak = streak(entries)
+  const completedLevels = completedCount(journey)
+  const buddyTier = mascotTier(completedLevels, currentStreak)
   const interests = topics.filter(topic => settings.interests.includes(topic.id))
   const hour = new Date().getHours()
   const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'
@@ -34,7 +36,10 @@ export function Home({ settings, entries, resume, onResume, onStart, onChange, o
     </div>
     <section className="daily stagger-in" style={{ '--i': 2 } as React.CSSProperties}>
       <FlyingSky variant="home" />
-      <Illustration expression={currentStreak > 1 ? 'celebrate' : 'listen'} reveal float />
+      <div className="daily-mascot">
+        <Illustration expression={currentStreak > 1 ? 'celebrate' : 'listen'} tier={buddyTier} reveal float />
+        <span className="character-tier">{mascotLabel(buddyTier)}</span>
+      </div>
       <div className="daily-copy">
         <p><Clock3 size={15} aria-hidden /> {resume ? 'In progress' : 'Quick practice'}</p>
         <h2>{resume ? 'Pick up where you left off' : 'Say it out loud'}</h2>

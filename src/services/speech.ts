@@ -8,6 +8,7 @@ import {
 import { registerPlugin, type PluginListenerHandle } from '@capacitor/core'
 import { words } from '../lib/scoring'
 import {
+  COMPLETE_TRANSCRIPT_CAP_MS,
   NO_SPEECH_TIMEOUT_MS,
   SHADOW_NATIVE_SILENCE_MS,
   adaptiveVoiceThresholds,
@@ -125,9 +126,11 @@ export function listen(
   let nativeStopped = false
   let silenceBudget = 0
   let voicedMs = 0
+  let voicedStreak = 0
   let lastLevelAt = 0
   let lastWasVoiced = false
   let lastActivityAt = 0
+  let lastTranscriptAt = 0
   let noiseFloor = 0.08
   let levelSamples = 0
   let accumulated = ''
@@ -137,6 +140,7 @@ export function listen(
   let readyTimer: ReturnType<typeof setTimeout> | undefined
   let noSpeechTimer: ReturnType<typeof setTimeout> | undefined
   let silenceTimer: ReturnType<typeof setTimeout> | undefined
+  let completeCapTimer: ReturnType<typeof setTimeout> | undefined
   let finishDelayTimer: ReturnType<typeof setTimeout> | undefined
   let timer: ReturnType<typeof setTimeout>
   let stopDeadline: ReturnType<typeof setTimeout>
@@ -172,6 +176,23 @@ export function listen(
     silenceBudget = endpointSilenceMs(hasTarget, progress?.spoken ?? words(transcript).length, !!progress?.isComplete, progress?.ratio ?? 0)
   }
   updateSilenceBudget()
+
+  function scheduleCompleteCap() {
+    if (!hasTarget || settled || cancelled || nativeStopped || stopDeadline !== undefined) return
+    const transcript = joinSpeechTurns(options.previousText ?? '', latestTranscript)
+    const progress = transcript ? sentenceProgress(targetText, transcript) : null
+    if (!progress?.isComplete) {
+      clearTimeout(completeCapTimer)
+      completeCapTimer = undefined
+      return
+    }
+    clearTimeout(completeCapTimer)
+    completeCapTimer = setTimeout(() => {
+      completeCapTimer = undefined
+      if (settled || cancelled || nativeStopped || stopDeadline !== undefined) return
+      if (performance.now() - lastTranscriptAt >= COMPLETE_TRANSCRIPT_CAP_MS - 40) finish()
+    }, COMPLETE_TRANSCRIPT_CAP_MS)
+  }
 
   function scheduleSilenceCheck() {
     clearTimeout(silenceTimer)
@@ -224,6 +245,7 @@ export function listen(
     clearTimeout(stopDeadline)
     clearTimeout(noSpeechTimer)
     clearTimeout(silenceTimer)
+    clearTimeout(completeCapTimer)
     clearTimeout(finishDelayTimer)
     try {
       await waitForRelease()
@@ -337,17 +359,20 @@ export function listen(
             event.accumulated ?? accumulated,
             event.matches,
             event.accumulatedText,
+            hasTarget ? targetText : undefined,
           )
           if (event.accumulated !== undefined || event.accumulatedText !== undefined) {
             accumulated = next.accumulated
           }
           if (next.text && next.text !== latestTranscript) {
+            const now = performance.now()
             latestTranscript = next.text
-            markSpeechDetected(performance.now())
+            lastTranscriptAt = now
+            markSpeechDetected(now)
             announceReady()
             updateSilenceBudget()
             options.onPartial?.(latestTranscript)
-            // Always allow a natural human tail buffer before closing so the last word is never clipped.
+            scheduleCompleteCap()
             scheduleSilenceCheck()
           }
         })),
@@ -369,7 +394,10 @@ export function listen(
           }
           const thresholds = adaptiveVoiceThresholds(noiseFloor)
           const threshold = lastWasVoiced ? thresholds.hold : thresholds.on
-          const voiced = level >= threshold
+          const rawVoiced = level >= threshold
+          voicedStreak = rawVoiced ? voicedStreak + 1 : 0
+          // Ignore isolated single-frame clicks/coughs/fan blips when resetting the silence timer.
+          const voiced = rawVoiced && (voicedStreak >= 2 || lastWasVoiced || latestTranscript.length > 0)
           if (voiced && lastLevelAt) voicedMs += Math.min(180, now - lastLevelAt)
           else if (voiced) voicedMs += 60
           lastWasVoiced = voiced
@@ -379,7 +407,7 @@ export function listen(
             else lastActivityAt = now
             clearTimeout(silenceTimer)
             silenceTimer = undefined
-          } else {
+          } else if (!rawVoiced) {
             scheduleSilenceCheck()
           }
           meter(level)
@@ -394,9 +422,10 @@ export function listen(
       const keepListeningMs = Math.max(8000, Math.round(seconds * 1000))
       const task = options.buffered ? BufferedSpeech.start({ language: locale }) : SpeechRecognition.start({
         language: locale,
-        maxResults: 1,
+        maxResults: hasTarget ? 3 : 1,
         popup: false,
         partialResults: true,
+        muteRecognizerBeep: true,
         allowForSilence: silenceMs,
         keepListeningMs,
         useOnDeviceRecognition: offline,

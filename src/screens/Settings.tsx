@@ -9,7 +9,8 @@ import type { Settings as Preferences } from '../services/storage'
 
 const CoachSettings = lazy(() => import('./CoachSettings'))
 
-export const rates = [.75, .8, .85, .9, .95, 1].map(value => ({ value, label: `${value.toFixed(2)}×` }))
+export const rates = [1, 1.25, 1.5, 1.75, 2].map(value => ({ value, label: value === 1 ? '1.00× · Default' : `${value.toFixed(2)}×` }))
+export const normalizeRate = (rate: number) => rates.some(item => item.value === rate) ? rate : 1
 const englishNames: Record<string, string> = {
   'en-IN': 'Indian English', 'en-US': 'American English', 'en-GB': 'British English', 'en-AU': 'Australian English',
 }
@@ -82,7 +83,7 @@ export function Settings({ settings, onChange, onClear, voices, onBackDialog }: 
         <option value="auto">Automatic</option><option value="us">American English</option><option value="gb">British English</option>
         {((settings.accent === 'in') || voices.some(voice => /^en[-_]IN$/i.test(voice.lang))) && <option value="in">Indian English · system voice</option>}
       </select></label>
-      <label className="field">Narration speed<select value={Math.min(1, settings.rate)} onChange={event => onChange({ rate: Number(event.target.value) })}>{rates.map(rate => <option key={rate.value} value={rate.value}>{rate.label}</option>)}</select></label>
+      <label className="field">Narration speed<select value={normalizeRate(settings.rate)} onChange={event => onChange({ rate: Number(event.target.value) })}>{rates.map(rate => <option key={rate.value} value={rate.value}>{rate.label}</option>)}</select></label>
       <Button className="secondary" disabled={!native} onClick={() => void togglePreview()}><Play size={16} aria-hidden />{preview ? 'Stop preview' : 'Preview voice'}</Button>
       {!native && <p className="supporting">System voices are available in the Android app.</p>}
       <p className="supporting" role="status">{message}</p>

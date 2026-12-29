@@ -116,6 +116,9 @@ function playClip(source: string, rate: number, signal: AbortSignal, onPlayback?
   if (signal.aborted) return Promise.reject(new Error('Narration stopped.'))
   const audio = warming.get(source) ?? new Audio(source)
   warming.delete(source)
+  // Preserve natural voice pitch across 1.00x–2.00x playback speeds.
+  audio.preservesPitch = true
+  ;(audio as HTMLAudioElement & { webkitPreservesPitch?: boolean }).webkitPreservesPitch = true
   audio.playbackRate = rate
   return new Promise<void>((resolve, reject) => {
     const ended = () => finish()
@@ -129,10 +132,13 @@ function playClip(source: string, rate: number, signal: AbortSignal, onPlayback?
       audio.removeEventListener('error', failed)
       signal.removeEventListener('abort', stopped)
       audio.pause()
-      audio.removeAttribute('src')
-      audio.load()
       if (error) reject(error)
       else resolve()
+      // Defer heavy media teardown so audio-to-mic handoff happens immediately.
+      setTimeout(() => {
+        audio.removeAttribute('src')
+        audio.load()
+      }, 0)
     }
     signal.addEventListener('abort', stopped, { once: true })
     if (onPlayback) audio.addEventListener('playing', onPlayback, { once: true })
@@ -148,7 +154,7 @@ export async function say(text: string, voices: Voice[], key: string, rate: numb
   const controller = new AbortController()
   active = controller
   const { signal } = controller
-  const speed = Math.max(.75, Math.min(1, rate || 1))
+  const speed = Math.max(1, Math.min(2, rate || 1))
   const accent = getAccent(key, options.accent)
   try {
     if (previous && cancelVoice) {

@@ -1,18 +1,38 @@
 import { m } from 'motion/react'
 
 type Expression = 'idle' | 'listen' | 'speak' | 'interview' | 'celebrate'
+export type MascotTier = 'starter' | 'rising' | 'fluent' | 'master'
 const burstColours = ['var(--sky)', 'var(--gold)', 'var(--green)', 'var(--bright-coral)', 'var(--purple)']
 
-// Original Codex English4u mascot silhouette with tasteful GPU-composited motion.
-export function Illustration({ expression = 'idle', className = '', reveal = false, float = false, peek = false }: {
-  expression?: Expression; className?: string; reveal?: boolean; float?: boolean; peek?: boolean
+export function mascotTier(completedLevels: number, streakDays = 0): MascotTier {
+  if (completedLevels >= 80) return 'master'
+  if (completedLevels >= 40) return 'fluent'
+  if (completedLevels >= 10 || streakDays >= 7) return 'rising'
+  return 'starter'
+}
+
+export function mascotLabel(tier: MascotTier): string {
+  switch (tier) {
+    case 'master': return 'Master buddy'
+    case 'fluent': return 'Fluent buddy'
+    case 'rising': return 'Rising buddy'
+    default: return 'Practice buddy'
+  }
+}
+
+// Original Codex English4u mascot silhouette with tasteful GPU-composited motion & growth tiers.
+export function Illustration({ expression = 'idle', tier = 'starter', className = '', reveal = false, float = false, peek = false }: {
+  expression?: Expression; tier?: MascotTier; className?: string; reveal?: boolean; float?: boolean; peek?: boolean
 }) {
   const listening = expression === 'listen'
   const speaking = expression === 'speak'
   const interview = expression === 'interview'
   const celebrate = expression === 'celebrate'
+  const hasPin = tier === 'rising' || tier === 'fluent' || tier === 'master'
+  const hasScarf = tier === 'fluent' || tier === 'master'
+  const hasCrown = tier === 'master'
   return <m.span
-    className={`illustration mascot-${expression}${float ? ' mascot-float' : ''}${peek ? ' mascot-peek' : ''} ${className}`}
+    className={`illustration mascot-${expression} mascot-tier-${tier}${float ? ' mascot-float' : ''}${peek ? ' mascot-peek' : ''} ${className}`}
     aria-hidden
     initial={reveal ? (peek ? { opacity: 0, y: 18, scale: .88, rotate: -7 } : { opacity: 0, y: 10, scale: .93, rotate: -5 }) : false}
     animate={{ opacity: 1, y: 0, scale: 1, rotate: 0 }}
@@ -23,6 +43,10 @@ export function Illustration({ expression = 'idle', className = '', reveal = fal
         <path d="M27 50h112c10 0 17 7 17 17v41c0 10-7 17-17 17h-13l-17 14-4-14H67" fill="var(--art-back)" stroke="var(--art-line)" strokeWidth="3.5" strokeLinejoin="round" />
         <path d="M35 39c-11 0-20 9-20 20v40c0 11 9 20 20 20h9l-5 18 24-18h53c11 0 20-9 20-20V59c0-11-9-20-20-20H35Z" fill="var(--art-face)" stroke="var(--art-line)" strokeWidth="3.5" strokeLinejoin="round" />
         <path d="M32 62v-3c0-5 4-9 9-9h30" stroke="var(--art-shine)" strokeWidth="5" strokeLinecap="round" />
+        {hasScarf && <g className="mascot-scarf">
+          <path d="M24 109h103c5 0 8 4 6 8l-2 2H26l-2-10Z" fill="var(--sky)" stroke="var(--art-line)" strokeWidth="2.6" strokeLinejoin="round" />
+          <path d="M48 119h14l-2 11h-10l-2-11Z" fill="var(--art-gold)" stroke="var(--art-line)" strokeWidth="2.4" strokeLinejoin="round" />
+        </g>}
         <g className="mascot-eyes">
           {listening ? <path d="M54 80q6 8 12 0m20 0q6 8 12 0" stroke="var(--art-line)" strokeWidth="3.5" strokeLinecap="round" /> :
             <><circle cx="59" cy="78" r="4.1" fill="var(--art-line)" /><circle cx="92" cy="78" r="4.1" fill="var(--art-line)" /></>}
@@ -31,6 +55,11 @@ export function Illustration({ expression = 'idle', className = '', reveal = fal
         <ellipse cx="103" cy="90" rx="6" ry="3" fill="var(--art-cheek)" />
         {speaking ? <ellipse className="mascot-mouth" cx="76" cy="93" rx="7" ry="8" fill="var(--art-line)" /> :
           <path d="M67 92q9 13 18 0" stroke="var(--art-line)" strokeWidth="3.5" strokeLinecap="round" />}
+        {hasPin && <path className="mascot-pin" d="M119 49l2.6 5.2 5.7.8-4.1 4 1 5.7-5.2-2.7-5.2 2.7 1-5.7-4.1-4 5.7-.8L119 49Z" fill="var(--art-gold)" stroke="var(--art-line)" strokeWidth="2" strokeLinejoin="round" />}
+        {hasCrown && <g className="mascot-crown">
+          <path d="M56 38l-5-18 15 11 10-16 10 16 15-11-5 18H56Z" fill="var(--art-gold)" stroke="var(--art-line)" strokeWidth="3" strokeLinejoin="round" />
+          <circle cx="76" cy="29" r="2.6" fill="var(--bright-coral)" />
+        </g>}
         {listening && <>
           <path d="M19 75V62a57 47 0 0 1 114 0v13" stroke="var(--art-line)" strokeWidth="7" strokeLinecap="round" />
           <rect className="mascot-cup" x="12" y="67" width="15" height="27" rx="7" fill="var(--art-gold)" stroke="var(--art-line)" strokeWidth="3" />
