@@ -15,6 +15,7 @@ import android.os.ParcelFileDescriptor;
 import android.os.Process;
 import android.os.SystemClock;
 import android.speech.RecognitionListener;
+import android.speech.RecognitionPart;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
 import android.system.ErrnoException;
@@ -33,7 +34,7 @@ import java.util.Arrays;
 
 @CapacitorPlugin(name = "BufferedSpeech")
 public class BufferedSpeechPlugin extends Plugin {
-    private static final int SAMPLE_RATE = 16000;
+    private static final int SAMPLE_RATE = SpeechPcm.SAMPLE_RATE;
     private static final int FRAME_BYTES = 160;
     private static final int MAX_PENDING_BYTES = SAMPLE_RATE * 2 * 2;
     private static final int MAX_PROBE_BYTES = SAMPLE_RATE * 2 * 4;
@@ -125,10 +126,10 @@ public class BufferedSpeechPlugin extends Plugin {
     public void arm(PluginCall call) {
         main.post(() -> {
             String language = call.getString("language", "en-IN");
-            int id = call.getInt("turnId", 0);
+            String id = call.getString("turnId", "");
             boolean offline = call.getBoolean("offline", false);
             boolean buffered = call.getBoolean("buffered", false);
-            if (!canCapture() || turn != null || probe != null || id <= 0) {
+            if (!canCapture() || turn != null || probe != null || id.isEmpty()) {
                 call.reject("The microphone is unavailable.", "MIC_UNAVAILABLE");
                 return;
             }
@@ -268,7 +269,7 @@ public class BufferedSpeechPlugin extends Plugin {
                 int count = input.read(frame, 0, frame.length, AudioRecord.READ_BLOCKING);
                 if (microphone != input || turn != current || count < 0) break;
                 long firstFrame = framesRead;
-                framesRead += count / 2;
+                framesRead += count / SpeechPcm.BYTES_PER_SAMPLE;
                 long gate = current.gateNs;
                 if (gate == 0 || count == 0) continue;
                 int offset = 0;
@@ -276,10 +277,7 @@ public class BufferedSpeechPlugin extends Plugin {
                     // Trim the first hardware frame at the cutover when timestamps are
                     // available. Otherwise drop the read already in flight at gate open.
                     if (input.getTimestamp(timestamp, AudioTimestamp.TIMEBASE_MONOTONIC) == AudioRecord.SUCCESS) {
-                        long firstNs = timestamp.nanoTime + (firstFrame - timestamp.framePosition)
-                            * 1000000000L / SAMPLE_RATE;
-                        long earlyFrames = (Math.max(0, gate - firstNs) * SAMPLE_RATE + 999999999) / 1000000000L;
-                        offset = (int) Math.min(count, earlyFrames * 2);
+                        offset = SpeechPcm.firstSampleOffset(gate, firstFrame, timestamp.framePosition, timestamp.nanoTime, count);
                     } else if (gateAtRead == 0) {
                         continue;
                     }
@@ -377,7 +375,7 @@ public class BufferedSpeechPlugin extends Plugin {
 
     private Turn requestedTurn(PluginCall call) {
         Turn current = turn;
-        return current != null && current.id == call.getInt("turnId", 0) ? current : null;
+        return current != null && current.id.equals(call.getString("turnId")) ? current : null;
     }
 
     private void closeResources() {
@@ -442,7 +440,7 @@ public class BufferedSpeechPlugin extends Plugin {
     }
 
     private static final class Turn {
-        final int id;
+        final String id;
         final String language;
         final boolean offline;
         final boolean buffered;
@@ -455,14 +453,15 @@ public class BufferedSpeechPlugin extends Plugin {
         Runnable armTimeout;
         Runnable turnTimeout;
         Runnable finishTimeout;
-        String committed = "";
+        final SpeechSegments segments = new SpeechSegments();
         String partial = "";
+        long partialStartsAt = -1;
         int pendingBytes;
         boolean acceptedFrame;
         double energy;
         int samples;
 
-        Turn(int id, String language, boolean offline, boolean buffered, int silenceMs) {
+        Turn(String id, String language, boolean offline, boolean buffered, int silenceMs) {
             this.id = id;
             this.language = language;
             this.offline = offline;
@@ -579,16 +578,20 @@ public class BufferedSpeechPlugin extends Plugin {
         @Override public void onPartialResults(Bundle results) {
             if (!active() || current.gateNs == 0) return;
             current.partial = topMatch(results);
-            publish(join(current.committed, current.partial), false);
+            current.partialStartsAt = Build.VERSION.SDK_INT >= 34 ? segmentStart(results) : -1;
+            publish(current.segments.withPartial(current.partial, current.partialStartsAt), false);
         }
 
         @Override public void onSegmentResults(Bundle results) {
             if (!active() || current.gateNs == 0) return;
             String text = topMatch(results);
             if (text.trim().isEmpty()) return;
-            current.committed = join(current.committed, text);
-            current.partial = "";
-            publish(current.committed, false);
+            long startsAt = Build.VERSION.SDK_INT >= 34 ? segmentStart(results) : -1;
+            if (current.segments.append(text, startsAt)) {
+                current.partial = "";
+                current.partialStartsAt = -1;
+            }
+            publish(current.segments.withPartial(current.partial, current.partialStartsAt), false);
         }
 
         private void complete(String text, boolean isFinal) {
@@ -606,7 +609,7 @@ public class BufferedSpeechPlugin extends Plugin {
         }
 
         @Override public void onEndOfSegmentedSession() {
-            complete(join(current.committed, current.partial), current.partial.trim().isEmpty());
+            complete(current.segments.withPartial(current.partial, current.partialStartsAt), current.partial.trim().isEmpty());
         }
 
         @Override public void onError(int error) {
@@ -632,9 +635,12 @@ public class BufferedSpeechPlugin extends Plugin {
         }
     }
 
-    private static String join(String first, String next) {
-        if (first.trim().isEmpty()) return next;
-        if (next.trim().isEmpty()) return first;
-        return first.trim() + " " + next.trim();
+    @RequiresApi(34)
+    private static long segmentStart(Bundle results) {
+        ArrayList<RecognitionPart> parts = results.getParcelableArrayList(SpeechRecognizer.RECOGNITION_PARTS, RecognitionPart.class);
+        if (parts == null || parts.isEmpty()) return -1;
+        long first = parts.get(0).getTimestampMillis();
+        // Services with no timing support can report zero for every word.
+        return first > 0 || parts.get(parts.size() - 1).getTimestampMillis() > 0 ? first : -1;
     }
 }

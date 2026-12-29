@@ -104,6 +104,33 @@ test('steady energy without words still reaches the 6.5 s no-speech drain', asyn
   assert.equal(f.listenerCount, 0)
 })
 
+test('a mid-sentence pause remains open, then a complete tail drains and accepts corrections', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  let time = 1
+  t.mock.method(performance, 'now', () => time)
+  const f = fixture()
+  const round = startCapture(f.bridge, 'en-IN', true, 20, () => {}, () => {}, {
+    buffered: true, targetText: 'I will send the file after lunch.',
+  })
+  await flush()
+  f.state('captureAccepted')
+  f.words('I will send')
+  time += 1700
+  t.mock.timers.tick(1700)
+  assert.ok(!f.events.includes('stop'))
+  f.words('I will send the file after lunch')
+  time += 640
+  t.mock.timers.tick(640)
+  f.words('I will send the file after lunch.')
+  assert.ok(!f.events.includes('stop'))
+  time += 10
+  t.mock.timers.tick(10)
+  assert.ok(f.events.includes('stop'))
+  f.words('I will send the file after dinner.', true)
+  f.state('stopped', { reason: 'userStop' })
+  assert.equal((await round.result).text, 'I will send the file after dinner.')
+})
+
 test('a failed arm waits for playback; direct recognition uses its actual readiness event', async () => {
   const failed = fixture()
   failed.bridge.arm = async () => { throw new Error('no pipe') }

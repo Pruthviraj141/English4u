@@ -10,7 +10,7 @@ import {
 } from './speech-endpoint.ts'
 import type { CaptureTiming } from './voice-timing.ts'
 
-interface TurnKey { turnId: number }
+interface TurnKey { turnId: string }
 interface SpeechEventMap {
   listeningState: TurnKey & {
     state: 'armed' | 'prewarmEnded' | 'gateOpened' | 'captureAccepted' | 'recognizerReady' | 'stopped'
@@ -56,8 +56,6 @@ export class NoSpeech extends Error {
 export class RecognitionInterrupted extends Error {}
 export class BufferedSpeechUnavailable extends Error {}
 
-let nextTurnId = 0
-
 export function startCapture(
   bridge: SpeechBridge,
   language: string,
@@ -67,11 +65,11 @@ export function startCapture(
   meter: (level: number) => void,
   options: ListenOptions = {},
 ): Capture {
-  const key = { turnId: ++nextTurnId }
+  const key = { turnId: crypto.randomUUID() }
   const { buffered = false, targetText = '', previousText = '', noSpeechMs = NO_SPEECH_TIMEOUT_MS,
     onTiming = () => {}, onPartial = () => {} } = options
   const handles: ListenerHandle[] = []
-  const timing: CaptureTiming = (event, nativeMs) => onTiming(event, nativeMs)
+  const timing = onTiming
   let resolve!: (value: CapturedSpeech) => void
   let reject!: (reason: Error) => void
   const result = new Promise<CapturedSpeech>((ok, fail) => { resolve = ok; reject = fail })
@@ -81,7 +79,6 @@ export function startCapture(
   let opened = false
   let accepted = false
   let stopping = false
-  let armRequest: Promise<void> | undefined
   let startupTimer: ReturnType<typeof setTimeout> | undefined
   let noSpeechTimer: ReturnType<typeof setTimeout> | undefined
   let lengthTimer: ReturnType<typeof setTimeout> | undefined
@@ -148,7 +145,7 @@ export function startCapture(
 
   function complete(reason?: string, code?: string, cancelNative = false) {
     if (settled) return
-    if (latest.trim() && reason !== 'forceStop') {
+    if (words(latest).length && reason !== 'forceStop') {
       timing(isFinal ? 'finalTranscript' : 'partialUsed')
       void settle(undefined, {
         text: latest,
@@ -183,6 +180,7 @@ export function startCapture(
   }
 
   async function start() {
+    startupTimer = setTimeout(failStart, 12000)
     try {
       await Promise.all([
         add('listeningState', event => {
@@ -217,10 +215,13 @@ export function startCapture(
           isFinal = event.final
           if (event.final) timing('providerFinal', event.nativeMs)
           if (latest === event.text) return
+          const content = words(event.text).join(' ')
+          const previous = words(latest).join(' ')
           latest = event.text
           onPartial(latest)
+          if (content === previous) return
           clearTimeout(completeTimer)
-          if (!latest.trim()) {
+          if (!content) {
             silenceBudget = endpointSilenceMs(!!targetText, 0, false)
             scheduleSilence()
             return
@@ -266,12 +267,10 @@ export function startCapture(
       if (settled) return
       armed = true
       timing('armRequested')
-      startupTimer = setTimeout(failStart, 12000)
-      armRequest = bridge.arm({
+      await bridge.arm({
         ...key, language, offline, buffered,
         silenceMs: targetText ? SHADOW_NATIVE_SILENCE_MS : 3200,
-      })
-      await armRequest.catch(() => {
+      }).catch(() => {
         armError = buffered ? new BufferedSpeechUnavailable()
           : new RecognitionInterrupted('Android could not prepare the microphone. Tap Start to try again.')
       })
@@ -297,8 +296,6 @@ export function startCapture(
     finish,
     async cancel() {
       const failure = new RecognitionInterrupted('Listening stopped.')
-      // Some bridges queue the prepare call. Cancel now and once if it resolves late.
-      void armRequest?.then(() => bridge.cancel(key), () => {}).catch(() => {})
       await settle(failure, undefined, true)
       await result.catch(() => {})
     },
