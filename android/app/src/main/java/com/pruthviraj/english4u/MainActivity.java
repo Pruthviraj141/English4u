@@ -9,6 +9,7 @@ public class MainActivity extends BridgeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         SplashScreen.installSplashScreen(this);
         registerPlugin(InstalledSpeechPlugin.class);
+        registerPlugin(BufferedSpeechPlugin.class);
         super.onCreate(savedInstanceState);
     }
 }

@@ -8,7 +8,7 @@ import { topics, type LessonItem } from '../../data/content'
 import { align, words } from '../../lib/scoring'
 import { joinSpeechTurns, sentenceProgress, shouldContinueShadowing } from '../../lib/speech-endpoint'
 import { beginRecording, cancelPreload, cancelRecording, endRecording, native, preloadNarration, prepareRecording, recordingLevel, say, stopVoice, type Voice } from '../../services/audio'
-import { listen, NoSpeech, RecognitionInterrupted, prepareSpeech, type Capture } from '../../services/speech'
+import { BufferedSpeechUnavailable, closeBufferedSpeech, listen, NoSpeech, openBufferedSpeech, RecognitionInterrupted, prepareSpeech, type Capture } from '../../services/speech'
 import type { SpeechResolution } from '../../lib/speech-endpoint'
 import { playDing } from '../../services/sfx'
 import { dayKey, tap, timeLabel, type Aggregate, type SessionConfig, type Settings } from '../../services/storage'
@@ -66,6 +66,7 @@ export function Session({ id, config, items: initialItems, settings, voices, par
   const requestingPermission = useRef(false)
   const operation = useRef(0)
   const capture = useRef<Capture | null>(null)
+  const bufferedMic = useRef<Promise<boolean> | null>(null)
   const recorderStart = useRef<Promise<void> | null>(null)
   const recorderEnd = useRef<ReturnType<typeof endRecording> | null>(null)
   const recording = useRef(false)
@@ -98,7 +99,7 @@ export function Session({ id, config, items: initialItems, settings, voices, par
     turnClock.current = null
     setRemaining(Math.ceil(remainingRef.current))
   }, [])
-  const stop = useCallback(() => {
+  const stop = useCallback((keepBuffered = false) => {
     operation.current++
     setLoadingNarration(false)
     cancelDelay.current?.()
@@ -106,6 +107,8 @@ export function Session({ id, config, items: initialItems, settings, voices, par
     upload.current?.abort()
     upload.current = null
     const active = capture.current
+    const closeBuffered = !keepBuffered && bufferedMic.current !== null
+    if (closeBuffered) bufferedMic.current = null
     const starting = recorderStart.current
     const ending = recorderEnd.current
     const mic = recording.current
@@ -117,10 +120,11 @@ export function Session({ id, config, items: initialItems, settings, voices, par
     if (level.current) level.current.style.setProperty('--input-level', '0')
     if (controlsRef.current) controlsRef.current.style.setProperty('--input-level', '0')
     settleClock()
+    const cancelCapture = active?.cancel()
     stopping.current = Promise.allSettled([
       stopping.current,
       stopVoice(),
-      active?.cancel(),
+      closeBuffered ? Promise.resolve(cancelCapture).finally(closeBufferedSpeech) : cancelCapture,
       ending ?? (starting || mic ? Promise.resolve(starting).catch(() => {}).then(cancelRecording) : undefined),
     ])
   }, [settleClock])
@@ -132,7 +136,7 @@ export function Session({ id, config, items: initialItems, settings, voices, par
 
   useEffect(() => {
     const suspend = () => {
-      if (!requestingPermission.current && (activeStages.includes(stageRef.current) || stageRef.current === 'review')) pause()
+      if (!requestingPermission.current && (activeStages.includes(stageRef.current) || stageRef.current === 'review' || bufferedMic.current)) pause()
     }
     const onHidden = () => { if (document.hidden) suspend() }
     const listener = native ? NativeApp.addListener('appStateChange', ({ isActive }) => { if (!isActive) suspend() }) : undefined
@@ -292,7 +296,7 @@ export function Session({ id, config, items: initialItems, settings, voices, par
       return
     }
     recordProgress(updated, false)
-    stop()
+    stop(true)
     indexRef.current++
     setIndex(indexRef.current)
     resetTurn()
@@ -477,6 +481,10 @@ export function Session({ id, config, items: initialItems, settings, voices, par
       if (!valid()) return
       if (document.hidden || !(await NativeApp.getState()).isActive) { if (valid()) pause(); return }
       if (!valid()) return
+      const target = nativeTarget.current
+      const warmingMic = !micError && !along && !useCloud && target?.offline
+        ? (bufferedMic.current ??= openBufferedSpeech(target.locale))
+        : null
       if (!countedDown.current && !micError) {
         move('countdown')
         await delay(450)
@@ -484,19 +492,29 @@ export function Session({ id, config, items: initialItems, settings, voices, par
         countedDown.current = true
         move('preparing')
       }
-      if (!along && (shadow || (config.narrate && !narratorDone.current))) {
-        await playNarrator()
+      let buffered = warmingMic ? await warmingMic : false
+      if (!valid()) return
+      const playback = !along && (shadow || (config.narrate && !narratorDone.current))
+        ? playNarrator().then(() => {
+          if (!valid()) return
+          narratorDone.current = true
+          move('preparing')
+        })
+        : undefined
+      if (micError || along || useCloud) {
+        await playback
         if (!valid()) return
-        narratorDone.current = true
-        move('preparing')
+        if (micError) throw micError
+        await recordTurn(turn, useCloud, valid)
+        return
       }
-      // If speech recognition failed on this device, still let the user hear the bundled audio first.
-      if (micError) throw micError
-      if (along || useCloud) { await recordTurn(turn, useCloud, valid); return }
+      // Subscriptions can be installed during narration, with the audio gate still closed.
+      void playback?.catch(() => {})
 
       let recoveries = 0
       let shadowText = ''
       let shadowSeconds = 0
+      let startAfter = playback
       while (valid()) {
         if (finishRequested.current || (!shadow && secondsLeft() < .5)) {
           if (promptSpeech.current) { await confirm(attemptFor(turn)); return }
@@ -506,14 +524,15 @@ export function Session({ id, config, items: initialItems, settings, voices, par
         const limit = shadow ? Math.max(20, Math.min(48, Math.round(14 + turns * 1.4))) : Math.max(1, Math.min(60, secondsLeft()))
         move('preparing')
         setLiveSpeech(shadowText)
-        const target = nativeTarget.current
         const current = listen(target?.locale ?? settings.locale, target?.offline === true, limit, () => {
           if (!valid() || finishRequested.current) return
           if (!shadow && turnClock.current === null) turnClock.current = performance.now()
-          // Subtle haptic cue the exact moment Android's mic buffer opens so the first word isn't missed.
+          // Cue only when this turn has audio input.
           if (!shadowText) tap(settings.haptics)
           move('listening')
         }, meter, shadow ? 2200 : 3200, shadow ? 750 : 3200, {
+          buffered,
+          startAfter,
           targetText: shadow ? turn.text : undefined,
           previousText: shadowText,
           noSpeechMs: shadowText ? 3000 : undefined,
@@ -523,6 +542,7 @@ export function Session({ id, config, items: initialItems, settings, voices, par
             if (!shadow) setWordCount(words([promptSpeech.current, text].filter(Boolean).join(' ')).length)
           },
         })
+        startAfter = undefined
         capture.current = current
         try {
           const result = await current.result
@@ -547,6 +567,13 @@ export function Session({ id, config, items: initialItems, settings, voices, par
         } catch (failure) {
           if (!valid()) return
           capture.current = null
+          if (failure instanceof BufferedSpeechUnavailable && buffered) {
+            buffered = false
+            await closeBufferedSpeech()
+            if (!valid()) return
+            bufferedMic.current = Promise.resolve(false)
+            continue
+          }
           if (!(failure instanceof NoSpeech)) {
             if (failure instanceof RecognitionInterrupted && recoveries++ === 0 && !finishRequested.current) continue
             throw failure

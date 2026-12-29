@@ -1,4 +1,10 @@
-import { SpeechRecognition } from '@capgo/capacitor-speech-recognition'
+import {
+  SpeechRecognition,
+  type SpeechRecognitionAudioLevelEvent,
+  type SpeechRecognitionErrorEvent,
+  type SpeechRecognitionListeningEvent,
+  type SpeechRecognitionPartialResultEvent,
+} from '@capgo/capacitor-speech-recognition'
 import { registerPlugin, type PluginListenerHandle } from '@capacitor/core'
 import { words } from '../lib/scoring'
 import {
@@ -15,7 +21,31 @@ import {
 import { native } from './audio'
 
 const InstalledSpeech = registerPlugin<{ languages(options: { locale: string }): Promise<{ languages: string[] }> }>('InstalledSpeech')
+type SpeechEvents = {
+  listeningState: Omit<SpeechRecognitionListeningEvent, 'state'> & { state?: SpeechRecognitionListeningEvent['state'] | 'ready' }
+  partialResults: SpeechRecognitionPartialResultEvent & { sessionId?: number }
+  error: SpeechRecognitionErrorEvent
+  audioLevel: SpeechRecognitionAudioLevelEvent & { sessionId?: number }
+}
+interface SpeechEventSource {
+  addListener(event: 'listeningState', listener: (event: SpeechEvents['listeningState']) => void): Promise<PluginListenerHandle>
+  addListener(event: 'partialResults', listener: (event: SpeechEvents['partialResults']) => void): Promise<PluginListenerHandle>
+  addListener(event: 'error', listener: (event: SpeechEvents['error']) => void): Promise<PluginListenerHandle>
+  addListener(event: 'audioLevel', listener: (event: SpeechEvents['audioLevel']) => void): Promise<PluginListenerHandle>
+}
+const BufferedSpeech = registerPlugin<{
+  open(options: { language: string }): Promise<{ available: boolean }>
+  close(): Promise<void>
+  start(options: { language: string }): Promise<unknown>
+  stop(): Promise<void>
+  forceStop(options: { timeout: number }): Promise<void>
+} & SpeechEventSource>('BufferedSpeech')
 const normalizedLocale = (locale: string) => locale.replaceAll('_', '-').toLowerCase()
+
+export async function openBufferedSpeech(locale: string) {
+  return (await BufferedSpeech.open({ language: locale }).catch(() => ({ available: false }))).available
+}
+export const closeBufferedSpeech = () => BufferedSpeech.close()
 
 export async function speechStatus(locale: string) {
   if (!native) return { available: false, offline: false, permission: 'Android only', languages: [] as string[], installedLanguages: [] as string[], systemLanguages: [] as string[] }
@@ -53,6 +83,8 @@ export interface Capture {
   cancel: () => Promise<void>
 }
 export interface ListenOptions {
+  buffered?: boolean
+  startAfter?: Promise<void>
   targetText?: string
   previousText?: string
   noSpeechMs?: number
@@ -63,6 +95,7 @@ export class NoSpeech extends Error {
 }
 
 export class RecognitionInterrupted extends Error {}
+export class BufferedSpeechUnavailable extends Error {}
 
 let recognizerBlocked = false
 let pendingRelease: Promise<void> = Promise.resolve()
@@ -77,6 +110,8 @@ export function listen(
   autoStopMs = 0,
   options: ListenOptions = {},
 ): Capture {
+  const backend: SpeechEventSource & Pick<typeof BufferedSpeech, 'stop' | 'forceStop'> =
+    options.buffered ? BufferedSpeech : SpeechRecognition
   const handles: PluginListenerHandle[] = []
   const targetText = options.targetText?.trim() ?? ''
   const hasTarget = targetText.length > 0
@@ -161,7 +196,7 @@ export function listen(
     ])
     clearTimeout(deadline)
     if (!ended) {
-      await SpeechRecognition.forceStop({ timeout: 150 }).catch(() => {})
+      await backend.forceStop({ timeout: 150 }).catch(() => {})
       let graceDeadline: ReturnType<typeof setTimeout> | undefined
       const graceEnded = await Promise.race([
         released.then(() => true),
@@ -169,6 +204,7 @@ export function listen(
       ])
       clearTimeout(graceDeadline)
       if (!graceEnded) {
+        if (options.buffered) throw new BufferedSpeechUnavailable()
         recognizerBlocked = true
         throw new Error('Android did not release the microphone. Reopen English4u to try again.')
       }
@@ -201,10 +237,10 @@ export function listen(
 
   async function abort(error: Error) {
     cancelled = true
-    if (startRequested) await SpeechRecognition.forceStop({ timeout: 150 }).catch(() => {})
+    if (startRequested) await backend.forceStop({ timeout: 150 }).catch(() => {})
     if (sessionId === undefined) {
       if (startRequested) await Promise.race([released, new Promise<void>(resolve => setTimeout(resolve, 200))])
-      if (sessionId === undefined && startRequested) recognizerBlocked = true
+      if (sessionId === undefined && startRequested && !options.buffered) recognizerBlocked = true
     }
     await settle(undefined, error)
     await result.catch(() => {})
@@ -217,12 +253,14 @@ export function listen(
     clearTimeout(silenceTimer)
     stopDeadline = setTimeout(() => {
       const text = latestTranscript.trim()
-      if (text && !cancelled) void settle({ text, seconds: Math.max(0.4, voicedMs / 1000) })
+      if (options.buffered) void abort(new BufferedSpeechUnavailable())
+      else if (text && !cancelled) void settle({ text, seconds: Math.max(0.4, voicedMs / 1000) })
       else void abort(new Error('The speech service stopped responding. Try again.'))
     }, 3200)
-    void SpeechRecognition.stop().catch(() => {
+    void backend.stop().catch(() => {
       const text = latestTranscript.trim()
-      if (text && !cancelled) void settle({ text, seconds: Math.max(0.4, voicedMs / 1000) })
+      if (options.buffered) void abort(new BufferedSpeechUnavailable())
+      else if (text && !cancelled) void settle({ text, seconds: Math.max(0.4, voicedMs / 1000) })
       else void abort(new Error('The speech service was interrupted. Try again.'))
     })
   }
@@ -231,8 +269,12 @@ export function listen(
     if (settled || cancelled) return
     clearTimeout(finishDelayTimer)
     // Short grace so Android's final onResults/partialResults payload arrives before closing.
-    finishDelayTimer = setTimeout(() => {
+    const complete = () => {
       if (settled || cancelled) return
+      if (lastErrorCode === 'BUFFERED_AUDIO') {
+        void settle(undefined, new BufferedSpeechUnavailable())
+        return
+      }
       const text = latestTranscript.trim()
       if (text) {
         void settle({ text, seconds: Math.max(0.4, voicedMs / 1000), endedNaturally })
@@ -245,7 +287,10 @@ export function listen(
           ? new RecognitionInterrupted('Android speech recognition was interrupted. Try again.')
           : new Error(recognizerBlocked ? message : 'The speech service could not finish. Check the language and microphone, then try again.')
       void settle(undefined, failure)
-    }, 160)
+    }
+    // The buffered bridge sends its final transcript before its stopped event.
+    if (options.buffered) complete()
+    else finishDelayTimer = setTimeout(complete, 160)
   }
 
   const add = async (registration: Promise<PluginListenerHandle>) => {
@@ -258,9 +303,10 @@ export function listen(
     try {
       await pendingRelease.catch(() => {})
       if (settled || cancelled) return
-      if (recognizerBlocked) throw new Error('Reopen English4u to release the microphone before trying again.')
+      if (recognizerBlocked && !options.buffered) throw new Error('Reopen English4u to release the microphone before trying again.')
       await Promise.all([
-        add(SpeechRecognition.addListener('listeningState', event => {
+        options.startAfter,
+        add(backend.addListener('listeningState', event => {
           if (startRequested && sessionId === undefined && (event.state === 'startingListening' || event.state === 'started')) {
             sessionId = event.sessionId
           }
@@ -275,16 +321,18 @@ export function listen(
             terminated()
             finalizeFromPartial(endedNaturally)
           }
+          if (event.state === 'ready') announceReady()
           if (event.state === 'started' && !cancelled && stopDeadline === undefined) {
             clearTimeout(timer)
             timer = setTimeout(finish, seconds * 1000)
             // The plugin reports "started" when requesting the mic. Cue the learner once metering arrives.
             // A few recognizers don't deliver levels, so give those devices a bounded fallback.
-            readyTimer = setTimeout(announceReady, 500)
+            if (!options.buffered) readyTimer = setTimeout(announceReady, 500)
           }
         })),
-        add(SpeechRecognition.addListener('partialResults', event => {
+        add(backend.addListener('partialResults', event => {
           if (settled || cancelled || !startRequested || event.forced) return
+          if (event.sessionId !== undefined && event.sessionId !== sessionId) return
           const next = combineTranscript(
             event.accumulated ?? accumulated,
             event.matches,
@@ -303,14 +351,15 @@ export function listen(
             scheduleSilenceCheck()
           }
         })),
-        add(SpeechRecognition.addListener('error', event => {
+        add(backend.addListener('error', event => {
           if (settled || cancelled) return
           if (sessionId !== undefined && event.sessionId !== undefined && event.sessionId !== sessionId) return
           lastErrorCode = event.code ?? ''
           lastErrorMessage = event.message ?? ''
         })),
-        add(SpeechRecognition.addListener('audioLevel', ({ level }) => {
+        add(backend.addListener('audioLevel', ({ level, sessionId: source }) => {
           if (settled || cancelled || nativeStopped || sessionId === undefined) return
+          if (source !== undefined && source !== sessionId) return
           announceReady()
           const now = performance.now()
           levelSamples++
@@ -338,10 +387,12 @@ export function listen(
       ])
       if (settled || cancelled) return
       startRequested = true
-      timer = setTimeout(() => void abort(new Error('The microphone did not start. Try again.')), 12000)
+      timer = setTimeout(() => void abort(options.buffered
+        ? new BufferedSpeechUnavailable()
+        : new Error('The microphone did not start. Try again.')), 12000)
       const silenceMs = endpointing > 0 ? Math.max(endpointing, hasTarget ? SHADOW_NATIVE_SILENCE_MS : 3200) : 0
       const keepListeningMs = Math.max(8000, Math.round(seconds * 1000))
-      const task = SpeechRecognition.start({
+      const task = options.buffered ? BufferedSpeech.start({ language: locale }) : SpeechRecognition.start({
         language: locale,
         maxResults: 1,
         popup: false,
@@ -354,6 +405,14 @@ export function listen(
       await task
     } catch (error) {
       if (cancelled) return
+      if (!startRequested) {
+        await settle(undefined, error instanceof Error ? error : new Error('Audio could not start.'))
+        return
+      }
+      if (options.buffered) {
+        await settle(undefined, new BufferedSpeechUnavailable())
+        return
+      }
       const text = latestTranscript.trim()
       if (text) {
         await settle({ text, seconds: Math.max(0.4, voicedMs / 1000) })
