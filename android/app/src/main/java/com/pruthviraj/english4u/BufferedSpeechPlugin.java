@@ -3,7 +3,10 @@ package com.pruthviraj.english4u;
 import android.Manifest;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.media.AudioAttributes;
+import android.media.AudioFocusRequest;
 import android.media.AudioFormat;
+import android.media.AudioManager;
 import android.media.AudioRecord;
 import android.media.AudioTimestamp;
 import android.media.MediaRecorder;
@@ -46,7 +49,7 @@ public class BufferedSpeechPlugin extends Plugin {
     private SpeechRecognizer recognizer;
     private Probe probe;
     private String verifiedLanguage;
-    private boolean foreground = true;
+    private volatile boolean foreground = true;
 
     @PluginMethod
     public void checkBuffering(PluginCall call) {
@@ -192,6 +195,13 @@ public class BufferedSpeechPlugin extends Plugin {
             }
             main.removeCallbacks(current.armTimeout);
             try {
+                // Leave focus with the example until playback ends. In direct mode
+                // the Android provider owns the microphone and can manage its own focus.
+                if (current.buffered && !requestCaptureFocus(current)) {
+                    end(current, "error", "AUDIO_FOCUS_LOST", true);
+                    call.reject("Android did not grant audio focus.", "AUDIO_FOCUS_LOST");
+                    return;
+                }
                 // An engine can end a silent prewarm while narration is still playing.
                 // Recreate its reader before opening the gate while keeping the same AudioRecord.
                 if (recognizer == null) {
@@ -208,6 +218,28 @@ public class BufferedSpeechPlugin extends Plugin {
                 call.reject("Could not open the microphone.");
             }
         });
+    }
+
+    private boolean requestCaptureFocus(Turn current) {
+        AudioManager audio = getContext().getSystemService(AudioManager.class);
+        if (audio == null) return false;
+        AudioManager.OnAudioFocusChangeListener listener = change -> main.post(() -> {
+            if (change < 0 && turn == current) end(current, "error", "AUDIO_FOCUS_LOST", true);
+        });
+        if (Build.VERSION.SDK_INT >= 26) {
+            AudioFocusRequest request = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
+                .setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+                .setOnAudioFocusChangeListener(listener, main)
+                .build();
+            if (audio.requestAudioFocus(request) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) return false;
+            current.abandonFocus = () -> audio.abandonAudioFocusRequest(request);
+        } else {
+            if (audio.requestAudioFocus(listener, AudioManager.STREAM_MUSIC,
+                AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) return false;
+            current.abandonFocus = () -> audio.abandonAudioFocus(listener);
+        }
+        return true;
     }
 
     private static Intent baseIntent(String language, boolean offline, int silenceMs) {
@@ -369,9 +401,15 @@ public class BufferedSpeechPlugin extends Plugin {
         });
     }
 
-    @Override protected void handleOnPause() { main.post(() -> { foreground = false; closeResources(); }); }
+    @Override protected void handleOnPause() {
+        foreground = false;
+        main.post(this::closeResources);
+    }
     @Override protected void handleOnResume() { main.post(() -> foreground = true); }
-    @Override protected void handleOnDestroy() { main.post(this::closeResources); }
+    @Override protected void handleOnDestroy() {
+        foreground = false;
+        main.post(this::closeResources);
+    }
 
     private Turn requestedTurn(PluginCall call) {
         Turn current = turn;
@@ -424,6 +462,7 @@ public class BufferedSpeechPlugin extends Plugin {
             try { recognizer.cancel(); } catch (RuntimeException ignored) {}
         }
         destroyRecognizer();
+        if (current.abandonFocus != null) current.abandonFocus.run();
         state(current, "stopped", reason, code);
     }
 
@@ -450,6 +489,7 @@ public class BufferedSpeechPlugin extends Plugin {
         volatile long gateNs;
         volatile InputPipe pipe;
         int generation;
+        Runnable abandonFocus;
         Runnable armTimeout;
         Runnable turnTimeout;
         Runnable finishTimeout;
@@ -457,7 +497,7 @@ public class BufferedSpeechPlugin extends Plugin {
         String partial = "";
         long partialStartsAt = -1;
         int pendingBytes;
-        boolean acceptedFrame;
+        volatile boolean acceptedFrame;
         double energy;
         int samples;
 
@@ -556,6 +596,10 @@ public class BufferedSpeechPlugin extends Plugin {
             state(current, "recognizerReady", null, null);
         }
 
+        @Override public void onBeginningOfSpeech() {
+            if (!current.buffered && current.gateNs != 0) onReadyForSpeech(null);
+        }
+
         @Override public void onRmsChanged(float rms) {
             if (!current.buffered && active() && current.gateNs != 0 && !current.finishing) {
                 long now = SystemClock.elapsedRealtime();
@@ -576,14 +620,14 @@ public class BufferedSpeechPlugin extends Plugin {
         }
 
         @Override public void onPartialResults(Bundle results) {
-            if (!active() || current.gateNs == 0) return;
+            if (!active() || current.gateNs == 0 || (current.buffered && !current.acceptedFrame)) return;
             current.partial = topMatch(results);
             current.partialStartsAt = Build.VERSION.SDK_INT >= 34 ? segmentStart(results) : -1;
             publish(current.segments.withPartial(current.partial, current.partialStartsAt), false);
         }
 
         @Override public void onSegmentResults(Bundle results) {
-            if (!active() || current.gateNs == 0) return;
+            if (!active() || current.gateNs == 0 || (current.buffered && !current.acceptedFrame)) return;
             String text = topMatch(results);
             if (text.trim().isEmpty()) return;
             long startsAt = Build.VERSION.SDK_INT >= 34 ? segmentStart(results) : -1;
@@ -600,7 +644,7 @@ public class BufferedSpeechPlugin extends Plugin {
                 resetPrewarm();
                 return;
             }
-            publish(text, isFinal);
+            if (!current.buffered || current.acceptedFrame) publish(text, isFinal);
             end(current, current.finishing ? "userStop" : "results", null, false);
         }
 

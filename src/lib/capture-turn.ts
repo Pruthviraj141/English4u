@@ -54,6 +54,7 @@ export class NoSpeech extends Error {
   constructor() { super('No speech was recognised.') }
 }
 export class RecognitionInterrupted extends Error {}
+export class CaptureSuspended extends Error {}
 export class BufferedSpeechUnavailable extends Error {}
 
 export function startCapture(
@@ -145,7 +146,9 @@ export function startCapture(
 
   function complete(reason?: string, code?: string, cancelNative = false) {
     if (settled) return
-    if (words(latest).length && reason !== 'forceStop') {
+    if (code === 'AUDIO_FOCUS_LOST') {
+      void settle(new CaptureSuspended('Audio was interrupted. Tap Resume when you’re ready.'))
+    } else if (words(latest).length && reason !== 'forceStop') {
       timing(isFinal ? 'finalTranscript' : 'partialUsed')
       void settle(undefined, {
         text: latest,
@@ -241,7 +244,6 @@ export function startCapture(
         }),
         add('audioLevel', ({ level }) => {
           if (!opened || stopping) return
-          if (!buffered) captured()
           const now = performance.now()
           const elapsed = lastLevel ? Math.min(120, now - lastLevel) : 55
           lastLevel = now
@@ -285,8 +287,11 @@ export function startCapture(
       await bridge.openGate(key)
     } catch (failure) {
       if (settled) return
-      if (gating) failStart()
-      else await settle(failure instanceof Error ? failure : new Error('Audio was interrupted. Tap Start to try again.'), undefined, true)
+      if (gating) {
+        if (failure && typeof failure === 'object' && 'code' in failure && failure.code === 'AUDIO_FOCUS_LOST') {
+          complete('error', 'AUDIO_FOCUS_LOST', true)
+        } else failStart()
+      } else await settle(failure instanceof Error ? failure : new Error('Audio was interrupted. Tap Start to try again.'), undefined, true)
     }
   }
 

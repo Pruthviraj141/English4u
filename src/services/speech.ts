@@ -4,7 +4,7 @@ import { resolveSpeechMode, type SpeechResolution } from '../lib/speech-endpoint
 import { startCapture, type ListenOptions, type SpeechBridge } from '../lib/capture-turn'
 import { native } from './audio'
 
-export { BufferedSpeechUnavailable, NoSpeech, RecognitionInterrupted, type Capture } from '../lib/capture-turn'
+export { BufferedSpeechUnavailable, CaptureSuspended, NoSpeech, RecognitionInterrupted, type Capture } from '../lib/capture-turn'
 
 const InstalledSpeech = registerPlugin<{ languages(options: { locale: string }): Promise<{ languages: string[] }> }>('InstalledSpeech')
 const BufferedSpeech = registerPlugin<SpeechBridge & {
@@ -32,19 +32,18 @@ export async function speechStatus(locale: string) {
 }
 export async function prepareSpeech(locale: string, allowNetwork: boolean): Promise<SpeechResolution> {
   const status = await speechStatus(locale)
-  const resolution = resolveSpeechMode({
+  let permission = status.permission
+  if (permission === 'prompt' || permission === 'prompt-with-rationale') {
+    permission = (await SpeechRecognition.requestPermissions()).speechRecognition
+  }
+  if (permission !== 'granted') throw new Error('Allow microphone access in Android app settings and try again.')
+  return resolveSpeechMode({
     requestedLocale: locale,
     available: status.available,
     installedLanguages: status.installedLanguages,
     systemLanguages: status.systemLanguages,
     allowNetwork,
   })
-  let permission = status.permission
-  if (permission === 'prompt' || permission === 'prompt-with-rationale') {
-    permission = (await SpeechRecognition.requestPermissions()).speechRecognition
-  }
-  if (permission !== 'granted') throw new Error('Allow microphone access in Android app settings and try again.')
-  return resolution
 }
 export function listen(
   locale: string, offline: boolean, seconds: number, ready: () => void,
