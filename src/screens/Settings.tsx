@@ -3,6 +3,7 @@ import { Check, Headphones, Mic, Play, SlidersHorizontal, Sparkles, Trash2, User
 import { Button, Heading, Sheet } from '../components/ui'
 import { developerCredit } from '../components/Welcome'
 import { topics } from '../data/content'
+import { voiceTimingSnapshot } from '../lib/voice-timing'
 import { getAvailableStudioVoices, native, say, selectedVoice, stopVoice, type StudioVoice, type Voice } from '../services/audio'
 import { speechStatus } from '../services/speech'
 import type { Settings as Preferences } from '../services/storage'
@@ -26,6 +27,7 @@ export function Settings({ settings, onChange, onClear, voices, onBackDialog }: 
   const [confirm, setConfirm] = useState(false)
   const [message, setMessage] = useState('')
   const [preview, setPreview] = useState(false)
+  const [voiceTimings, setVoiceTimings] = useState<ReturnType<typeof voiceTimingSnapshot>>([])
   const [aiOpen, setAiOpen] = useState(false)
   const [availableVoices, setAvailableVoices] = useState<StudioVoice[]>([])
   const previewId = useRef(0)
@@ -97,6 +99,13 @@ export function Settings({ settings, onChange, onClear, voices, onBackDialog }: 
         {localeChoices.map(language => <option value={language} key={language}>{englishNames[language] ?? language}</option>)}
       </select></label>
       {renderToggle('network', 'Allow system recognition', 'When offline recognition is unavailable, your Android speech provider may send audio over the network.')}
+      {native && <details onToggle={event => { if (event.currentTarget.open) setVoiceTimings(voiceTimingSnapshot()) }}>
+        <summary>Recent voice timings</summary>
+        <p className="supporting">App and Android event times use separate clocks. These readings stay on this screen until you close the app.</p>
+        {voiceTimings.length > 0
+          ? <pre style={{ maxHeight: '16rem', overflow: 'auto', fontSize: '.75rem' }} tabIndex={0}>{JSON.stringify(voiceTimings, null, 2)}</pre>
+          : <p className="supporting">Speak in a practice session to collect timing readings.</p>}
+      </details>}
     </section>
     <section className="card settings-section"><h2><SlidersHorizontal size={20} aria-hidden /> Appearance and feedback</h2>
       <label className="field">Theme<select value={settings.theme} onChange={event => onChange({ theme: event.target.value as Preferences['theme'] })}><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>

@@ -5,6 +5,7 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.media.AudioFormat;
 import android.media.AudioRecord;
+import android.media.AudioTimestamp;
 import android.media.MediaRecorder;
 import android.os.Build;
 import android.os.Bundle;
@@ -20,7 +21,6 @@ import android.system.ErrnoException;
 import android.system.Os;
 import android.system.OsConstants;
 import androidx.annotation.RequiresApi;
-import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -35,7 +35,8 @@ import java.util.Arrays;
 public class BufferedSpeechPlugin extends Plugin {
     private static final int SAMPLE_RATE = 16000;
     private static final int FRAME_BYTES = 160;
-    private static final int MAX_PENDING_BYTES = SAMPLE_RATE * 2 * 4;
+    private static final int MAX_PENDING_BYTES = SAMPLE_RATE * 2 * 2;
+    private static final int MAX_PROBE_BYTES = SAMPLE_RATE * 2 * 4;
     private static final int RECORDING_CHANNELS = AudioFormat.CHANNEL_IN_MONO;
     private static final int ENCODING = AudioFormat.ENCODING_PCM_16BIT;
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -44,49 +45,42 @@ public class BufferedSpeechPlugin extends Plugin {
     private SpeechRecognizer recognizer;
     private Probe probe;
     private String verifiedLanguage;
-    private String rejectedLanguage;
     private boolean foreground = true;
-    private int nextId;
 
     @PluginMethod
-    public void open(PluginCall call) {
+    public void checkBuffering(PluginCall call) {
         main.post(() -> {
-            if (!foreground || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
-                getContext().checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                opened(call, false);
+            if (!canCapture() || turn != null || probe != null || Build.VERSION.SDK_INT < 33 ||
+                !SpeechRecognizer.isOnDeviceRecognitionAvailable(getContext())) {
+                capability(call, false);
                 return;
             }
-            openBuffered(call, call.getString("language", "en-IN"));
+            String language = call.getString("language", "en-IN");
+            if (language.equals(verifiedLanguage)) capability(call, true);
+            else checkPipe(call, language);
         });
     }
 
-    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-    private void openBuffered(PluginCall call, String language) {
-        if (language.equals(verifiedLanguage)) {
-            opened(call, warmMicrophone());
-            return;
-        }
-        if (language.equals(rejectedLanguage) || probe != null) {
-            opened(call, false);
-            return;
-        }
-        closeResources();
+    @RequiresApi(33)
+    private void checkPipe(PluginCall call, String language) {
+        destroyRecognizer();
         Probe candidate = new Probe(call, language);
         probe = candidate;
         try {
             candidate.pipe = new InputPipe();
             byte[] silence = new byte[FRAME_BYTES];
-            // The pipe is full before the recognizer sees it. Writable space proves it read our audio.
-            for (int bytes = 0; bytes < MAX_PENDING_BYTES; bytes += FRAME_BYTES) {
+            // An available on-device language alone is insufficient. Require proof that
+            // this recognizer drains an injected audio pipe before arming during narration.
+            for (int bytes = 0; bytes < MAX_PROBE_BYTES; bytes += FRAME_BYTES) {
                 if (!candidate.pipe.write(silence)) break;
-                if (bytes + FRAME_BYTES >= MAX_PENDING_BYTES) throw new IOException("Audio pipe did not fill");
+                if (bytes + FRAME_BYTES >= MAX_PROBE_BYTES) throw new IOException("Audio pipe did not fill");
             }
             recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(getContext());
             recognizer.setRecognitionListener(new Listener() {
                 @Override public void onError(int error) { finishProbe(candidate, false); }
                 @Override public void onResults(Bundle results) { finishProbe(candidate, false); }
             });
-            recognizer.startListening(inputIntent(language, candidate.pipe));
+            recognizer.startListening(inputIntent(baseIntent(language, true, 0), candidate.pipe));
             candidate.deadline = SystemClock.uptimeMillis() + 1200;
             checkProbe(candidate, silence);
         } catch (IOException | ErrnoException | RuntimeException error) {
@@ -115,67 +109,212 @@ public class BufferedSpeechPlugin extends Plugin {
         if (candidate.pipe != null) candidate.pipe.close();
         destroyRecognizer();
         if (supported) verifiedLanguage = candidate.language;
-        else rejectedLanguage = candidate.language;
-        opened(candidate.call, supported && foreground && warmMicrophone());
+        capability(candidate.call, supported);
     }
 
-    private static void opened(PluginCall call, boolean available) {
+    private static void capability(PluginCall call, boolean available) {
         call.resolve(new JSObject().put("available", available));
     }
 
-    private boolean warmMicrophone() {
-        if (microphone != null) return true;
+    private boolean canCapture() {
+        return foreground && getContext().checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+            == PackageManager.PERMISSION_GRANTED;
+    }
+
+    @PluginMethod
+    public void arm(PluginCall call) {
+        main.post(() -> {
+            String language = call.getString("language", "en-IN");
+            int id = call.getInt("turnId", 0);
+            boolean offline = call.getBoolean("offline", false);
+            boolean buffered = call.getBoolean("buffered", false);
+            if (!canCapture() || turn != null || probe != null || id <= 0) {
+                call.reject("The microphone is unavailable.", "MIC_UNAVAILABLE");
+                return;
+            }
+            if (buffered && (!offline || Build.VERSION.SDK_INT < 33 || !language.equals(verifiedLanguage))) {
+                call.reject("Buffered audio is unavailable.", "BUFFERED_AUDIO");
+                return;
+            }
+            Turn current = new Turn(id, language, offline, buffered, call.getInt("silenceMs", 0));
+            turn = current;
+            try {
+                createRecognizer(current);
+                if (buffered) {
+                    warmMicrophone();
+                    // The reader runs with an empty pipe. No microphone frame crosses the
+                    // gate until the reference media has actually ended.
+                    startRecognizer(current);
+                }
+                state(current, "armed", null, null);
+                current.armTimeout = () -> end(current, "error", "MIC_TIMEOUT", true);
+                main.postDelayed(current.armTimeout, 50000);
+                call.resolve();
+            } catch (IOException | ErrnoException | RuntimeException error) {
+                end(current, "error", buffered ? "BUFFERED_AUDIO" : "MIC_UNAVAILABLE", true);
+                call.reject("Could not prepare speech recognition.");
+            }
+        });
+    }
+
+    private void createRecognizer(Turn current) {
+        if (current.offline) {
+            if (Build.VERSION.SDK_INT < 31 || !SpeechRecognizer.isOnDeviceRecognitionAvailable(getContext())) {
+                throw new IllegalStateException("On-device recognition is unavailable");
+            }
+            recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(getContext());
+        } else {
+            if (!SpeechRecognizer.isRecognitionAvailable(getContext())) {
+                throw new IllegalStateException("System recognition is unavailable");
+            }
+            recognizer = SpeechRecognizer.createSpeechRecognizer(getContext());
+        }
+    }
+
+    private void startRecognizer(Turn current) throws IOException, ErrnoException {
+        Intent intent = baseIntent(current.language, current.offline, current.silenceMs);
+        if (current.buffered) {
+            current.pipe = new InputPipe();
+            intent = inputIntent(intent, current.pipe);
+        }
+        recognizer.setRecognitionListener(new TurnListener(current, ++current.generation));
+        recognizer.startListening(intent);
+    }
+
+    @PluginMethod
+    public void openGate(PluginCall call) {
+        main.post(() -> {
+            Turn current = requestedTurn(call);
+            if (!canCapture() || current == null || current.gateNs != 0) {
+                call.reject("The listening turn is no longer active.");
+                return;
+            }
+            main.removeCallbacks(current.armTimeout);
+            try {
+                // An engine can end a silent prewarm while narration is still playing.
+                // Recreate its reader before opening the gate while keeping the same AudioRecord.
+                if (recognizer == null) {
+                    createRecognizer(current);
+                    startRecognizer(current);
+                } else if (!current.buffered) startRecognizer(current);
+                current.gateNs = System.nanoTime();
+                state(current, "gateOpened", null, null);
+                current.turnTimeout = () -> finish(current);
+                main.postDelayed(current.turnTimeout, 65000);
+                call.resolve();
+            } catch (IOException | ErrnoException | RuntimeException error) {
+                end(current, "error", current.buffered ? "BUFFERED_AUDIO" : "MIC_UNAVAILABLE", true);
+                call.reject("Could not open the microphone.");
+            }
+        });
+    }
+
+    private static Intent baseIntent(String language, boolean offline, int silenceMs) {
+        Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, language)
+            .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, offline)
+            .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+        if (silenceMs > 0) {
+            intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, (long) silenceMs);
+            intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, (long) silenceMs);
+        }
+        if (Build.VERSION.SDK_INT >= 34) intent.putExtra(RecognizerIntent.EXTRA_REQUEST_WORD_TIMING, true);
+        return intent;
+    }
+
+    @RequiresApi(33)
+    private static Intent inputIntent(Intent intent, InputPipe pipe) {
+        return intent
+            .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, pipe.input)
+            .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)
+            .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, ENCODING)
+            .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, SAMPLE_RATE)
+            .putExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION, RecognizerIntent.EXTRA_AUDIO_SOURCE);
+    }
+
+    private void warmMicrophone() {
         int minimum = AudioRecord.getMinBufferSize(SAMPLE_RATE, RECORDING_CHANNELS, ENCODING);
-        if (minimum <= 0) return false;
-        AudioRecord input = null;
+        if (minimum <= 0) throw new IllegalStateException("AudioRecord format is unavailable");
+        AudioRecord input = new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, SAMPLE_RATE,
+            RECORDING_CHANNELS, ENCODING, Math.max(minimum, FRAME_BYTES * 4));
         try {
-            input = new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, SAMPLE_RATE,
-                RECORDING_CHANNELS, ENCODING, Math.max(minimum, FRAME_BYTES * 4));
             input.startRecording();
             if (input.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) {
-                input.release();
-                return false;
+                throw new IllegalStateException("AudioRecord did not start");
             }
             microphone = input;
-            AudioRecord opened = input;
-            new Thread(() -> pump(opened), "English4u microphone").start();
-            return true;
+            new Thread(() -> pump(input), "English4u microphone").start();
         } catch (RuntimeException error) {
             microphone = null;
-            if (input != null) input.release();
-            return false;
+            input.release();
+            throw error;
         }
     }
 
     private void pump(AudioRecord input) {
         try { Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO); } catch (RuntimeException ignored) {}
         byte[] frame = new byte[FRAME_BYTES];
+        AudioTimestamp timestamp = new AudioTimestamp();
+        long framesRead = 0;
+        boolean drained = false;
         try {
             while (microphone == input) {
-                // Only frames whose read began during this turn can reach the recognizer.
                 Turn current = turn;
+                if (current == null) break;
+                long gateAtRead = current.gateNs;
+                boolean accepting = !current.finishing;
                 int count = input.read(frame, 0, frame.length, AudioRecord.READ_BLOCKING);
-                if (microphone != input) return;
-                if (count < 0) break;
-                if (current == null || turn != current || count == 0) continue;
-                current.feed(frame, count);
-                if (!current.finishing) updateLevel(current, frame, count);
+                if (microphone != input || turn != current || count < 0) break;
+                long firstFrame = framesRead;
+                framesRead += count / 2;
+                long gate = current.gateNs;
+                if (gate == 0 || count == 0) continue;
+                int offset = 0;
+                if (!current.acceptedFrame) {
+                    // Trim the first hardware frame at the cutover when timestamps are
+                    // available. Otherwise drop the read already in flight at gate open.
+                    if (input.getTimestamp(timestamp, AudioTimestamp.TIMEBASE_MONOTONIC) == AudioRecord.SUCCESS) {
+                        long firstNs = timestamp.nanoTime + (firstFrame - timestamp.framePosition)
+                            * 1000000000L / SAMPLE_RATE;
+                        long earlyFrames = (Math.max(0, gate - firstNs) * SAMPLE_RATE + 999999999) / 1000000000L;
+                        offset = (int) Math.min(count, earlyFrames * 2);
+                    } else if (gateAtRead == 0) {
+                        continue;
+                    }
+                }
+                if (accepting && offset < count) {
+                    current.enqueue(Arrays.copyOfRange(frame, offset, count));
+                    if (!current.acceptedFrame) {
+                        current.acceptedFrame = true;
+                        long acceptedAt = SystemClock.elapsedRealtime();
+                        main.post(() -> {
+                            if (turn == current) event(current, "captureAccepted", null, null, acceptedAt);
+                        });
+                    }
+                    updateLevel(current, frame, offset, count);
+                }
+                if (current.flush()) {
+                    drained = true;
+                    break;
+                }
             }
         } catch (ErrnoException | IOException | RuntimeException ignored) {
-            // The capture failure is handled on the main thread below.
+            // Report a failure unless this pump is already being replaced or closed.
         } finally {
             input.release();
+            boolean completed = drained;
             main.post(() -> {
                 if (microphone != input) return;
                 microphone = null;
-                if (turn != null) end(turn, "error", "BUFFERED_AUDIO");
-                destroyRecognizer();
+                if (!completed && turn != null) end(turn, "error", "BUFFERED_AUDIO", true);
             });
         }
     }
 
-    private void updateLevel(Turn current, byte[] frame, int count) {
-        for (int offset = 0; offset + 1 < count; offset += 2) {
+    private void updateLevel(Turn current, byte[] frame, int start, int count) {
+        for (int offset = start; offset + 1 < count; offset += 2) {
             short sample = (short) ((frame[offset] & 0xff) | (frame[offset + 1] << 8));
             current.energy += (double) sample * sample;
             current.samples++;
@@ -187,73 +326,39 @@ public class BufferedSpeechPlugin extends Plugin {
         current.energy = 0;
         current.samples = 0;
         main.post(() -> {
-            if (turn == current && !current.finishing) {
-                notifyListeners("audioLevel", new JSObject().put("level", level).put("sessionId", current.id));
-            }
+            if (turn == current && !current.finishing) level(current, level);
         });
-    }
-
-    @PluginMethod
-    public void start(PluginCall call) {
-        main.post(() -> {
-            String language = call.getString("language", "en-IN");
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || !foreground ||
-                microphone == null || turn != null || !language.equals(verifiedLanguage)) {
-                call.reject("Buffered microphone is unavailable.", "BUFFERED_AUDIO");
-                return;
-            }
-            startTurn(call, language);
-        });
-    }
-
-    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-    private void startTurn(PluginCall call, String language) {
-        Turn current = null;
-        try {
-            current = new Turn(++nextId, new InputPipe());
-            turn = current;
-            state(current, "startingListening", null, null);
-            if (recognizer == null) recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(getContext());
-            recognizer.setRecognitionListener(new TurnListener(current));
-            recognizer.startListening(inputIntent(language, current.pipe));
-            state(current, "started", null, null);
-            state(current, "ready", null, null);
-            call.resolve();
-        } catch (IOException | ErrnoException | RuntimeException error) {
-            if (current != null) end(current, "error", "BUFFERED_AUDIO");
-            destroyRecognizer();
-            call.reject("Could not start buffered speech recognition.", "BUFFERED_AUDIO");
-        }
-    }
-
-    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-    private static Intent inputIntent(String language, InputPipe pipe) {
-        return new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, language)
-            .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-            .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-            .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, pipe.input)
-            .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)
-            .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, ENCODING)
-            .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, SAMPLE_RATE)
-            .putExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION, RecognizerIntent.EXTRA_AUDIO_SOURCE);
     }
 
     @PluginMethod
     public void stop(PluginCall call) {
         main.post(() -> {
-            if (turn != null) turn.finishing = true;
+            Turn current = requestedTurn(call);
+            if (current != null) finish(current);
             call.resolve();
         });
     }
 
+    private void finish(Turn current) {
+        if (turn != current || current.finishing) return;
+        if (current.gateNs == 0) {
+            end(current, "forceStop", null, true);
+            return;
+        }
+        current.finishing = true;
+        current.finishTimeout = () -> end(current, "timeout", null, true);
+        main.postDelayed(current.finishTimeout, 3200);
+        if (!current.buffered && recognizer != null) {
+            try { recognizer.stopListening(); }
+            catch (RuntimeException ignored) { end(current, "timeout", null, true); }
+        }
+    }
+
     @PluginMethod
-    public void forceStop(PluginCall call) {
+    public void cancel(PluginCall call) {
         main.post(() -> {
-            if (turn != null) end(turn, "forceStop", null);
-            destroyRecognizer();
+            Turn current = requestedTurn(call);
+            if (current != null) end(current, "forceStop", null, true);
             call.resolve();
         });
     }
@@ -270,21 +375,15 @@ public class BufferedSpeechPlugin extends Plugin {
     @Override protected void handleOnResume() { main.post(() -> foreground = true); }
     @Override protected void handleOnDestroy() { main.post(this::closeResources); }
 
+    private Turn requestedTurn(PluginCall call) {
+        Turn current = turn;
+        return current != null && current.id == call.getInt("turnId", 0) ? current : null;
+    }
+
     private void closeResources() {
-        if (probe != null) {
-            Probe active = probe;
-            probe = null;
-            if (active.pipe != null) active.pipe.close();
-            opened(active.call, false);
-        }
-        if (turn != null) end(turn, "forceStop", null);
-        destroyRecognizer();
-        AudioRecord active = microphone;
-        microphone = null;
-        if (active != null) {
-            try { active.stop(); } catch (RuntimeException ignored) {}
-            // The pump releases the object after its outstanding read returns.
-        }
+        if (probe != null) finishProbe(probe, false);
+        if (turn != null) end(turn, "forceStop", null, true);
+        else destroyRecognizer();
     }
 
     private void destroyRecognizer() {
@@ -296,20 +395,41 @@ public class BufferedSpeechPlugin extends Plugin {
     }
 
     private void state(Turn current, String state, String reason, String code) {
-        JSObject event = new JSObject().put("sessionId", current.id).put("state", state);
+        event(current, state, reason, code, SystemClock.elapsedRealtime());
+    }
+
+    private void event(Turn current, String state, String reason, String code, long at) {
+        JSObject event = new JSObject().put("turnId", current.id).put("state", state).put("nativeMs", at);
         if (reason != null) event.put("reason", reason);
         if (code != null) event.put("errorCode", code);
         notifyListeners("listeningState", event);
     }
 
-    private void end(Turn current, String reason, String code) {
+    private void level(Turn current, double level) {
+        notifyListeners("audioLevel", new JSObject().put("level", level).put("turnId", current.id));
+    }
+
+    private void end(Turn current, String reason, String code, boolean cancelled) {
         if (turn != current) return;
         turn = null;
-        current.pipe.close();
+        if (current.armTimeout != null) main.removeCallbacks(current.armTimeout);
+        if (current.turnTimeout != null) main.removeCallbacks(current.turnTimeout);
+        if (current.finishTimeout != null) main.removeCallbacks(current.finishTimeout);
+        AudioRecord active = microphone;
+        microphone = null;
+        if (active != null) {
+            try { active.stop(); } catch (RuntimeException ignored) {}
+            // The pump releases the object after the outstanding read returns.
+        }
+        if (current.pipe != null) current.pipe.close();
+        if (cancelled && recognizer != null) {
+            try { recognizer.cancel(); } catch (RuntimeException ignored) {}
+        }
+        destroyRecognizer();
         state(current, "stopped", reason, code);
     }
 
-    private static class Probe {
+    private static final class Probe {
         final PluginCall call;
         final String language;
         InputPipe pipe;
@@ -321,35 +441,52 @@ public class BufferedSpeechPlugin extends Plugin {
         }
     }
 
-    private static class Turn {
+    private static final class Turn {
         final int id;
-        final InputPipe pipe;
+        final String language;
+        final boolean offline;
+        final boolean buffered;
+        final int silenceMs;
         final ArrayDeque<byte[]> pending = new ArrayDeque<>();
         volatile boolean finishing;
+        volatile long gateNs;
+        volatile InputPipe pipe;
+        int generation;
+        Runnable armTimeout;
+        Runnable turnTimeout;
+        Runnable finishTimeout;
         String committed = "";
+        String partial = "";
         int pendingBytes;
+        boolean acceptedFrame;
         double energy;
         int samples;
 
-        Turn(int id, InputPipe pipe) {
+        Turn(int id, String language, boolean offline, boolean buffered, int silenceMs) {
             this.id = id;
-            this.pipe = pipe;
+            this.language = language;
+            this.offline = offline;
+            this.buffered = buffered;
+            this.silenceMs = silenceMs;
         }
 
-        void feed(byte[] frame, int count) throws ErrnoException, IOException {
-            if (!finishing) {
-                pending.addLast(Arrays.copyOf(frame, count));
-                pendingBytes += count;
-                if (pendingBytes > MAX_PENDING_BYTES) throw new IOException("Speech service stopped reading audio");
-            }
+        void enqueue(byte[] frame) throws IOException {
+            pending.addLast(frame);
+            pendingBytes += frame.length;
+            if (pendingBytes > MAX_PENDING_BYTES) throw new IOException("Speech service stopped reading audio");
+        }
+
+        boolean flush() throws ErrnoException, IOException {
             while (!pending.isEmpty() && pipe.write(pending.peekFirst())) {
                 pendingBytes -= pending.removeFirst().length;
             }
-            if (finishing && pending.isEmpty()) pipe.finish();
+            if (!finishing || !pending.isEmpty()) return false;
+            pipe.finish();
+            return true;
         }
     }
 
-    private static class InputPipe {
+    private static final class InputPipe {
         final ParcelFileDescriptor input;
         final ParcelFileDescriptor output;
         boolean finished;
@@ -369,6 +506,7 @@ public class BufferedSpeechPlugin extends Plugin {
         synchronized boolean write(byte[] audio) throws ErrnoException, IOException {
             if (finished) return true;
             try {
+                // Writes below PIPE_BUF are either accepted in full or retried.
                 return Os.write(output.getFileDescriptor(), audio, 0, audio.length) == audio.length;
             } catch (ErrnoException error) {
                 if (error.errno == OsConstants.EAGAIN) return false;
@@ -398,53 +536,105 @@ public class BufferedSpeechPlugin extends Plugin {
         @Override public void onPartialResults(Bundle results) {}
     }
 
-    private class TurnListener extends Listener {
+    private final class TurnListener extends Listener {
         final Turn current;
+        final int generation;
+        boolean reportedReady;
+        long lastMeterMs;
 
-        TurnListener(Turn current) { this.current = current; }
+        TurnListener(Turn current, int generation) {
+            this.current = current;
+            this.generation = generation;
+        }
+
+        private boolean active() {
+            return turn == current && generation == current.generation;
+        }
+
+        @Override public void onReadyForSpeech(Bundle params) {
+            if (!active() || reportedReady) return;
+            reportedReady = true;
+            state(current, "recognizerReady", null, null);
+        }
+
+        @Override public void onRmsChanged(float rms) {
+            if (!current.buffered && active() && current.gateNs != 0 && !current.finishing) {
+                long now = SystemClock.elapsedRealtime();
+                if (now - lastMeterMs < 55) return;
+                lastMeterMs = now;
+                level(current, Math.max(0, Math.min(1, (rms + 2) / 12)));
+            }
+        }
 
         private String topMatch(Bundle results) {
             ArrayList<String> matches = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-            return matches == null || matches.isEmpty() ? "" : matches.get(0).trim();
+            return matches == null || matches.isEmpty() || matches.get(0) == null ? "" : matches.get(0);
         }
 
-        private void publish(String partial) {
-            if (turn != current) return;
-            notifyListeners("partialResults", new JSObject().put("sessionId", current.id)
-                .put("accumulated", current.committed)
-                .put("matches", new JSArray().put(partial)));
+        private void publish(String text, boolean isFinal) {
+            notifyListeners("transcript", new JSObject().put("turnId", current.id).put("text", text)
+                .put("final", isFinal).put("nativeMs", SystemClock.elapsedRealtime()));
         }
 
         @Override public void onPartialResults(Bundle results) {
-            publish(topMatch(results));
+            if (!active() || current.gateNs == 0) return;
+            current.partial = topMatch(results);
+            publish(join(current.committed, current.partial), false);
         }
 
         @Override public void onSegmentResults(Bundle results) {
-            if (turn != current) return;
+            if (!active() || current.gateNs == 0) return;
             String text = topMatch(results);
-            if (text.isEmpty()) return;
-            current.committed = current.committed.isEmpty() ? text : current.committed + " " + text;
-            publish("");
+            if (text.trim().isEmpty()) return;
+            current.committed = join(current.committed, text);
+            current.partial = "";
+            publish(current.committed, false);
+        }
+
+        private void complete(String text, boolean isFinal) {
+            if (!active()) return;
+            if (current.gateNs == 0) {
+                resetPrewarm();
+                return;
+            }
+            publish(text, isFinal);
+            end(current, current.finishing ? "userStop" : "results", null, false);
         }
 
         @Override public void onResults(Bundle results) {
-            if (turn != current) return;
-            String text = topMatch(results);
-            if (!text.isEmpty()) {
-                current.committed = text;
-                publish("");
-            }
-            end(current, current.finishing ? "userStop" : "results", null);
+            complete(topMatch(results), true);
         }
 
         @Override public void onEndOfSegmentedSession() {
-            end(current, current.finishing ? "userStop" : "results", null);
+            complete(join(current.committed, current.partial), current.partial.trim().isEmpty());
         }
 
         @Override public void onError(int error) {
+            if (!active()) return;
+            if (current.gateNs == 0) {
+                resetPrewarm();
+                return;
+            }
             String code = error == SpeechRecognizer.ERROR_NO_MATCH ? "ERROR_NO_MATCH" :
-                error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT ? "ERROR_SPEECH_TIMEOUT" : "BUFFERED_AUDIO";
-            end(current, "error", code);
+                error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT ? "ERROR_SPEECH_TIMEOUT" :
+                error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY || error == SpeechRecognizer.ERROR_SERVER_DISCONNECTED
+                    ? "MIC_INTERRUPTED" : current.buffered ? "BUFFERED_AUDIO" : "MIC_UNAVAILABLE";
+            end(current, "error", code, true);
         }
+
+        private void resetPrewarm() {
+            // Invalidate callbacks before destroying a reader the provider already closed.
+            current.generation++;
+            if (current.pipe != null) current.pipe.close();
+            current.pipe = null;
+            destroyRecognizer();
+            state(current, "prewarmEnded", null, null);
+        }
+    }
+
+    private static String join(String first, String next) {
+        if (first.trim().isEmpty()) return next;
+        if (next.trim().isEmpty()) return first;
+        return first.trim() + " " + next.trim();
     }
 }

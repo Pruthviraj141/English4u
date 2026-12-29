@@ -7,6 +7,7 @@ import { Button, IconButton, Sheet, modeInfo, spring } from '../../components/ui
 import { topics, type LessonItem } from '../../data/content'
 import { align, words } from '../../lib/scoring'
 import { joinSpeechTurns, sentenceProgress, shouldContinueShadowing } from '../../lib/speech-endpoint'
+import { beginVoiceTiming } from '../../lib/voice-timing'
 import { beginRecording, cancelPreload, cancelRecording, endRecording, native, preloadNarration, prepareRecording, recordingLevel, say, stopVoice, type Voice } from '../../services/audio'
 import { BufferedSpeechUnavailable, closeBufferedSpeech, listen, NoSpeech, openBufferedSpeech, RecognitionInterrupted, prepareSpeech, type Capture } from '../../services/speech'
 import type { SpeechResolution } from '../../lib/speech-endpoint'
@@ -432,6 +433,7 @@ export function Session({ id, config, items: initialItems, settings, voices, par
     const token = ++operation.current
     const valid = () => operation.current === token
     const useCloud = cloud && !forceNative
+    const timing = native && !replayOnly ? beginVoiceTiming() : undefined
     const playNarrator = async () => {
       setLoadingNarration(true)
       try {
@@ -439,11 +441,13 @@ export function Session({ id, config, items: initialItems, settings, voices, par
           ...narration,
           onPlayback: () => {
             if (valid()) {
+              timing?.mark('audioStarted')
               setLoadingNarration(false)
               move('playing')
             }
           },
         })
+        if (valid()) timing?.mark('audioEnded')
       } finally {
         if (valid()) setLoadingNarration(false)
       }
@@ -469,7 +473,10 @@ export function Session({ id, config, items: initialItems, settings, voices, par
       if (!native) throw new Error('Open the Android app to use narration and the microphone.')
       if (replayOnly) {
         await playNarrator()
-        if (valid()) move(previous === 'review' ? 'review' : 'ready')
+        if (valid()) {
+          narratorDone.current = true
+          move(previous === 'review' ? 'review' : 'ready')
+        }
         return
       }
       let micError: unknown = null
@@ -494,7 +501,8 @@ export function Session({ id, config, items: initialItems, settings, voices, par
       }
       let buffered = warmingMic ? await warmingMic : false
       if (!valid()) return
-      const playback = !along && (shadow || (config.narrate && !narratorDone.current))
+      if (buffered) timing?.mark('bufferingAvailable')
+      const playback = !along && !narratorDone.current && (shadow || config.narrate)
         ? playNarrator().then(() => {
           if (!valid()) return
           narratorDone.current = true
@@ -524,18 +532,20 @@ export function Session({ id, config, items: initialItems, settings, voices, par
         const limit = shadow ? Math.max(20, Math.min(48, Math.round(14 + turns * 1.4))) : Math.max(1, Math.min(60, secondsLeft()))
         move('preparing')
         setLiveSpeech(shadowText)
+        timing?.route(buffered ? 'buffered' : target?.offline ? 'on-device' : 'system')
         const current = listen(target?.locale ?? settings.locale, target?.offline === true, limit, () => {
           if (!valid() || finishRequested.current) return
           if (!shadow && turnClock.current === null) turnClock.current = performance.now()
           // Cue only when this turn has audio input.
           if (!shadowText) tap(settings.haptics)
           move('listening')
-        }, meter, shadow ? 2200 : 3200, shadow ? 750 : 3200, {
+        }, meter, {
           buffered,
           startAfter,
           targetText: shadow ? turn.text : undefined,
           previousText: shadowText,
           noSpeechMs: shadowText ? 3000 : undefined,
+          onTiming: (event, nativeMs) => { if (valid()) timing?.mark(event, nativeMs) },
           onPartial: text => {
             if (!valid()) return
             setLiveSpeech(joinSpeechTurns(shadowText, text))
@@ -569,6 +579,7 @@ export function Session({ id, config, items: initialItems, settings, voices, par
           capture.current = null
           if (failure instanceof BufferedSpeechUnavailable && buffered) {
             buffered = false
+            await playback
             await closeBufferedSpeech()
             if (!valid()) return
             bufferedMic.current = Promise.resolve(false)
