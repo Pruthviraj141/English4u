@@ -312,3 +312,8 @@ test('practice totals persist effort incrementally while keeping partial results
   assert.equal(totals.completed, 26)
   assert.equal(totals.days['2026-12-31'].completed, 1)
 })
+
+test('ordinary words that match object property names remain valid transcript tokens', () => {
+  const text = 'The constructor sets the prototype.'
+  assert.equal(align(text, text).score, 100)
+})

@@ -18,7 +18,7 @@ const soundAlikes = [
   ['their', 'there'], ['weather', 'whether'], ['hear', 'here'], ['weak', 'week'],
   ['break', 'brake'], ['right', 'write'], ['weight', 'wait'], ['to', 'too', 'two'], ['four', 'for'],
   ['buy', 'by', 'bye'], ['sea', 'see'], ['one', 'won'], ['no', 'know'], ['our', 'hour'],
-  ['new', 'knew'], ['peace', 'piece'], ['plain', 'plane'], ['then', 'than'],
+  ['new', 'knew'], ['peace', 'piece'], ['plain', 'plane'],
 ]
 export const words = (text: string) => text.normalize('NFKC').toLowerCase().replace(/[’‘]/g, "'")
   .match(/(?<![\p{L}\p{N}])[-+−]?\d+(?:,\d{3})*(?:\.\d+)?%?(?![\p{L}\p{N}])|[\p{L}\p{N}]+(?:['.][\p{L}\p{N}]+)*/gu) ?? []
@@ -45,7 +45,7 @@ function expandNumber(token: string): string[] | undefined {
 type Token = { text: string; source: number; alternatives?: readonly string[] }
 function normalize(input: string[]): Token[] {
   return input.flatMap((word, source) => {
-    const plain = contractions[word]?.split(' ') ?? expandNumber(word)
+    const plain = Object.hasOwn(contractions, word) ? contractions[word].split(' ') : expandNumber(word)
     if (plain) return plain.map(text => ({ text, source }))
     const short = /^(i|you|we|they|he|she|it|there|that|what|who)'([ds])$/.exec(word)
     if (!short) return [{ text: word, source }]
