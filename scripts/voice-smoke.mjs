@@ -176,12 +176,13 @@ async function launch({ width = 360, reduced = false, dark = false, available = 
 async function startDaily(page, topic, manual = false) {
   await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', { name: 'Practice', exact: true }).click()
   await page.locator('.practice-shadowing').click()
-  await page.getByRole('button', { name: topic, exact: true }).click()
+  const picker = page.getByRole('dialog', { name: 'Choose your lesson' })
+  await picker.getByRole('button', { name: topic, exact: true }).click()
   if (manual) {
-    await page.getByText('Practice settings', { exact: true }).click()
-    await page.getByRole('switch', { name: 'Advance automatically' }).uncheck()
+    await picker.getByText('Practice settings', { exact: true }).click()
+    await picker.getByRole('switch', { name: 'Advance automatically' }).uncheck()
   }
-  await page.getByRole('button', { name: 'Start shadowing' }).click()
+  await picker.getByRole('button', { name: 'Start shadowing' }).click()
   return page.locator('.speaking-stage')
 }
 
@@ -320,7 +321,7 @@ try {
     const page = await launch()
     await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', { name: 'Practice', exact: true }).click()
     await page.locator(`.practice-${mode}`).click()
-    await page.getByRole('button', { name: start, exact: true }).click()
+    await page.getByRole('dialog', { name: 'Choose your lesson' }).getByRole('button', { name: start, exact: true }).click()
     const stage = page.locator('.speaking-stage')
     await expect(stage).toHaveAttribute('data-pose', 'listening')
     await page.getByRole('button', { name: 'Pause practice', exact: true }).click()
