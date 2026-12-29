@@ -17,4 +17,6 @@ Branch: `english4u-phase-2` | Repo: `Pruthviraj141/English4u` (Public)
   - Faster narration→mic handoff: `muteRecognizerBeep: true` on `SpeechRecognition.start()` + deferred audio media teardown (`setTimeout(..., 0)` in `playClip()`).
   - Narration speeds expanded to **`1.00× · Default`, `1.25×`, `1.50×`, `1.75×`, `2.00×`** with `preservesPitch = true` (`webkitPreservesPitch = true`).
   - Character growth tiers (`mascotTier`: `starter` → `rising` star pin → `fluent` sky/gold scarf → `master` floating golden crown) with clear rank pills on Daily Practice (`Home`), `JourneyCard`, Journey chapter banner, and larger `68px` companion mascot in `Session`.
-  - All 8/8 unit tests pass; building Android APK on GitHub Actions.
+  - Fixed Home Daily Practice mascot CSS regression (`529dc0b`) where `.daily-mascot` wrapper bypassed `.daily>.illustration` positioning; verified in `360-home.png` (light) and `390-home.png` (dark).
+  - All 8/8 unit tests pass; built in Android CI run `52581104358` (`59,194,692` bytes, `us` & `gb` verified: 464/464 original + 1000/1000 Journey + 313/313 new Daily Practice texts).
+  - Published live as `v3.4` on `https://pruthviraj141.github.io/website-to-apk/#english4u` (Pages commit `7ce63fc`, deploy run `52582670646`, `HTTP/2 200`, `content-length: 59194692`).
