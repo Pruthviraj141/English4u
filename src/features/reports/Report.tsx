@@ -61,6 +61,7 @@ export function Report({ config, attempts, planned, endNotice, voices, reduced, 
   const [playing, setPlaying] = useState('')
   const [visibleAttempts, setVisibleAttempts] = useState(40)
   const [message, setMessage] = useState('')
+  const [focusOnly, setFocusOnly] = useState(false)
   const media = useRef<HTMLAudioElement>(null)
   const playbackId = useRef(0)
   const chimePlayed = useRef(false)
@@ -74,6 +75,9 @@ export function Report({ config, attempts, planned, endNotice, voices, reduced, 
   const score = scoreList.length ? Math.round(scoreList.reduce((sum, value) => sum + value, 0) / scoreList.length) : null
   const hasSpeaking = completed.some(attempt => !!attempt.speech || !!attempt.recorded)
   const wpm = timedSeconds >= 10 && timedWords > 0 ? Math.round(timedWords * 60 / timedSeconds) : null
+  const focusAttempts = attempts.filter(attempt => !attempt.skipped && attempt.finalTranscript !== false &&
+    attempt.evaluated && attempt.evaluated.score < 100)
+  const shownAttempts = focusOnly ? focusAttempts : attempts
   const guided = config.mode === 'shadowing' && config.approach === 'guided'
   const unlimited = config.mode === 'shadowing' && config.durationMode === 'unlimited'
   const complete = hasSpeaking && (unlimited || completed.length >= planned)
@@ -176,8 +180,18 @@ export function Report({ config, attempts, planned, endNotice, voices, reduced, 
     </Suspense>}
     <section className="section"><h2>{guided ? 'Sentence review' : config.mode === 'free' ? 'Your transcript' : 'Review your practice'}</h2>
       <p className="supporting">{guided ? 'Word match compares the recogniser’s transcript with the sentence. It can miss or mishear words, and it cannot assess pronunciation or accent.' : 'Transcripts are temporary. Review the words the recogniser captured.'}</p>
+      {guided && focusAttempts.length > 0 && <div className="focus-review card">
+        <h3>Give these words another listen</h3>
+        <p className="supporting">Tap a sentence’s speaker to hear its full example, then say it again at your own pace.</p>
+        <div className="chips">{[...new Set(focusAttempts.flatMap(attempt => attempt.evaluated!.edits
+          .filter(edit => edit.kind !== 'match' && edit.expected).map(edit => edit.expected!)))].slice(0, 16)
+          .map(word => <span className="word tentative" key={word}>{word}</span>)}</div>
+        <Button className="secondary" aria-pressed={focusOnly} onClick={() => { setFocusOnly(value => !value); setVisibleAttempts(40) }}>
+          {focusOnly ? 'Show all sentences' : `Focus on ${focusAttempts.length} sentences`}
+        </Button>
+      </div>}
       {!attempts.length && <p className="supporting">No attempts were captured.</p>}
-      {(unlimited ? attempts.slice(0, visibleAttempts) : attempts).map((attempt, index) => <article className="card review-card" key={attempt.item.id}>
+      {(unlimited ? shownAttempts.slice(0, visibleAttempts) : shownAttempts).map((attempt, index) => <article className="card review-card" key={attempt.item.id}>
         <header><h3>{index + 1}. {attempt.item.text}</h3>{config.mode === 'shadowing' && <Button className="icon-button" aria-label="Play reference" disabled={!native} onClick={() => void playback(attempt)}><Volume2 size={19} aria-hidden /></Button>}</header>
         {attempt.recording && <Button className="secondary" onClick={() => void playback(attempt, true)}><Headphones size={17} aria-hidden />{playing === `${attempt.item.id}-true` ? 'Stop playback' : 'Play my attempt'}</Button>}
         {attempt.evaluated ? <>
@@ -198,7 +212,7 @@ export function Report({ config, attempts, planned, endNotice, voices, reduced, 
         {'outline' in attempt.item && attempt.item.outline && <details><summary>Reference answer outline</summary><p>{attempt.item.outline}</p></details>}
         {'sourceUrl' in attempt.item && attempt.item.sourceUrl && <a className="source-link" href={attempt.item.sourceUrl} target="_blank" rel="noreferrer">Tatoeba · {attempt.item.contributor} · {attempt.item.license}</a>}
       </article>)}
-      {unlimited && attempts.length > visibleAttempts && <Button className="secondary" onClick={() => setVisibleAttempts(count => count + 40)}>Show more sentences</Button>}
+      {unlimited && shownAttempts.length > visibleAttempts && <Button className="secondary" onClick={() => setVisibleAttempts(count => count + 40)}>Show more sentences</Button>}
       <p role="status" className="supporting">{message}</p>
       <audio ref={media} onEnded={() => setPlaying('')} />
     </section>
