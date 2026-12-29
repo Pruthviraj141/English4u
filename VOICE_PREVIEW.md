@@ -2,6 +2,10 @@
 
 Install `app-debug.apk` from the **English4u-Voice-Preview-APK** Actions artifact. Android shows it as **English4u Voice Preview**. Its package is `com.pruthviraj.english4u.voicepreview`, with its own local progress alongside your regular English4u install.
 
+## Choose a narrator
+
+Settings previews each bundled voice with the same sentence. Android engines can also supply additional English options when their voice data is installed and marked for offline use. Pick a device voice and tap **Preview voice** to hear its sample.
+
 ## Physical Android check
 
 - With the en-IN offline speech pack installed, turn on airplane mode and leave **Allow system recognition** off. Open a Journey sentence. Speak as the example ends and compare the first and last words in the transcript. Repeat at 1× and 2×, with speakers and headphones.

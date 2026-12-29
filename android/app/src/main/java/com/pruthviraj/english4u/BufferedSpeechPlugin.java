@@ -333,9 +333,10 @@ public class BufferedSpeechPlugin extends Plugin {
         } catch (ErrnoException | IOException | RuntimeException ignored) {
             // Report a failure unless this pump is already being replaced or closed.
         } finally {
-            input.release();
             boolean completed = drained;
             main.post(() -> {
+                // The blocking read has returned. Serialize release with stop on main.
+                input.release();
                 if (microphone != input) return;
                 microphone = null;
                 if (!completed && turn != null) end(turn, "error", "BUFFERED_AUDIO", true);
@@ -462,7 +463,9 @@ public class BufferedSpeechPlugin extends Plugin {
             try { recognizer.cancel(); } catch (RuntimeException ignored) {}
         }
         destroyRecognizer();
-        if (current.abandonFocus != null) current.abandonFocus.run();
+        if (current.abandonFocus != null) {
+            try { current.abandonFocus.run(); } catch (RuntimeException ignored) {}
+        }
         state(current, "stopped", reason, code);
     }
 

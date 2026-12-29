@@ -80,7 +80,7 @@ export function Settings({ settings, onChange, onClear, voices, onBackDialog }: 
     setMessage('')
     if (preview) { setPreview(false); await stopVoice().catch(() => {}); return }
     setPreview(true)
-    try { await say(voicePreviewText, voices, settings.voice, settings.rate, { accent: settings.accent, preview: true }) }
+    try { await say(voicePreviewText, voices, selectedVoice(settings.voice, voices, availableVoices), settings.rate, { accent: settings.accent, preview: true }) }
     catch (error) { if (id === previewId.current && error instanceof Error) setMessage(error.message) }
     finally { if (id === previewId.current) setPreview(false) }
   }

@@ -26,8 +26,9 @@ function narratorStopped() { return new Error('Narration stopped.') }
 
 async function speakNative(text: string, voice: Voice, rate: number, signal: AbortSignal, onPlayback?: () => void) {
   const id = crypto.randomUUID()
+  let settled = false
   const listener = await DeviceNarrator.addListener('started', event => {
-    if (event.id === id && !signal.aborted) onPlayback?.()
+    if (event.id === id && !settled && !signal.aborted) onPlayback?.()
   })
   let deadline: ReturnType<typeof setTimeout> | undefined
   let abort: (() => void) | undefined
@@ -44,9 +45,10 @@ async function speakNative(text: string, voice: Voice, rate: number, signal: Abo
     })
     await Promise.race([DeviceNarrator.speak({ id, voiceId: voice.voiceURI, text, rate }), interrupted])
   } finally {
+    settled = true
     clearTimeout(deadline)
     if (abort) signal.removeEventListener('abort', abort)
-    await listener.remove().catch(() => {})
+    void listener.remove().catch(() => {})
   }
 }
 
@@ -205,6 +207,7 @@ export async function say(text: string, voices: Voice[], key: string, rate: numb
         return
       } catch (failure) {
         if (signal.aborted || options.preview) throw failure
+        await nativeStop
       }
     } else if (options.preview && ((key && !key.startsWith('kokoro:')) || accent === 'in')) {
       throw new Error('This offline Android voice is unavailable.')
