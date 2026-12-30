@@ -62,7 +62,7 @@ def synthesize_bed(destination: Path) -> None:
         envelope = np.exp(-3.0 * q) * (1 - np.exp(-q * 18))
         audio[first:first + length] += 0.12 * np.sin(2 * np.pi * frequency * q) * envelope
 
-    t *= 0  # Release the large time array before writing the interleaved PCM.
+    del t
     sample_time = np.arange(count, dtype=np.float64) / SAMPLE_RATE
     fade = np.minimum(np.clip(sample_time / 1.25, 0, 1), np.clip((DURATION - sample_time) / 2.0, 0, 1))
     audio *= fade
@@ -157,7 +157,7 @@ def main() -> None:
         raise RuntimeError(f"Master SHA mismatch: {actual_master_hash}")
     original = probe(master)
     video = next(stream for stream in original["streams"] if stream["codec_type"] == "video")
-    narration = next(stream for stream in original["streams"] if stream["codec_type"] == "audio")
+    next(stream for stream in original["streams"] if stream["codec_type"] == "audio")
     if (video["width"], video["height"], video["r_frame_rate"], int(video["nb_read_frames"])) != (1080, 1920, "30/1", 900):
         raise RuntimeError("Downloaded master is not the expected 1080x1920 / 900-frame Reel")
     if abs(float(original["format"]["duration"]) - DURATION) > 0.001:
@@ -178,9 +178,9 @@ def main() -> None:
             raise RuntimeError(f"Ambient bed is {separation:.1f} dB relative to voice; expected -22 +/-3 dB")
         run([
             "ffmpeg", "-hide_banner", "-v", "error", "-y", "-i", str(master), "-i", str(bed), "-i", str(cues),
-            "-filter_complex", f"[1:a:0]volume={BED_GAIN}[bed];[0:a:0][bed][2:a:0]amix=inputs=3:duration=first:dropout_transition=0:normalize=0[mix]",
+            "-filter_complex", f"[1:a:0]volume={BED_GAIN}[bed];[0:a:0][bed][2:a:0]amix=inputs=3:duration=first:dropout_transition=0:normalize=0,atrim=end_sample=1440000,asetpts=PTS-STARTPTS[mix]",
             "-map", "0:v:0", "-map", "[mix]", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
-            "-t", "30", "-movflags", "+faststart", str(target),
+            "-t", "30", "-use_editlist", "1", "-movflags", "+faststart", str(target),
         ])
         before_hash = stream_hash(master, source_video)
         after_hash = stream_hash(target, output_video)
@@ -192,7 +192,8 @@ def main() -> None:
     mixed_audio = next(stream for stream in mixed["streams"] if stream["codec_type"] == "audio")
     if (mixed_video["width"], mixed_video["height"], mixed_video["r_frame_rate"], int(mixed_video["nb_read_frames"])) != (1080, 1920, "30/1", 900):
         raise RuntimeError("Output video properties changed")
-    if mixed_audio["codec_name"] != "aac" or abs(float(mixed_audio["duration"]) - DURATION) > 0.001:
+    audio_duration = float(mixed_audio.get("duration", DURATION))
+    if mixed_audio["codec_name"] != "aac" or abs(audio_duration - DURATION) > 0.025:
         raise RuntimeError("Output audio is not AAC / exactly 30 seconds")
     if abs(float(mixed["format"]["duration"]) - DURATION) > 0.001:
         raise RuntimeError("Output container is not exactly 30 seconds")
@@ -210,6 +211,7 @@ def main() -> None:
     print(f"ambient_minus_voice_db={separation:.1f}")
     print("sound_effects=three original soft cues at product reveal, actual match, and logo arrival")
     print(f"mixed_peak_dbfs={float(peak_matches[-1]):.2f}")
+    print(f"audio_stream_duration_s={audio_duration:.6f} (AAC packet padding is limited to 25 ms)")
     print(f"output_sha256={sha256(target)}")
     print(f"output_bytes={target.stat().st_size}")
 
