@@ -552,7 +552,7 @@ def main() -> None:
             "ffmpeg", "-hide_banner", "-v", "error", "-y", "-i", str(master), "-i", str(bed_ducked), "-i", str(cues),
             "-filter_complex",
             "[0:a:0][1:a:0][2:a:0]amix=inputs=3:duration=longest:dropout_transition=0:normalize=0,"
-            "alimiter=limit=0.891:attack=4:release=60,apad=whole_dur=30,atrim=end_sample=1440000,asetpts=PTS-STARTPTS[mix]",
+            "alimiter=limit=0.83:attack=4:release=60,apad=whole_dur=30,atrim=end_sample=1440000,asetpts=PTS-STARTPTS[mix]",
             "-map", "0:v:0", "-map", "[mix]", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
             "-t", "30", "-use_editlist", "1", "-movflags", "+faststart", str(target),
         ])
@@ -577,7 +577,7 @@ def main() -> None:
     ], capture=True)
     peak_matches = re.findall(r"Peak level dB:\s*(-?\d+(?:\.\d+)?)", peak_output)
     if not peak_matches or float(peak_matches[-1]) > -0.5:
-        raise RuntimeError("Mixed audio peak exceeded the -0.5 dBFS safety ceiling")
+        raise RuntimeError(f"Mixed audio peak exceeded the -0.5 dBFS safety ceiling: {peak_matches}")
     print(f"master_sha256={actual_master_hash}")
     print(f"video_stream_sha256={after_hash} (identical before/after)")
     print(f"voice_lufs={voice_lufs:.1f}")
