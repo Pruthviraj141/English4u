@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { App as NativeApp } from '@capacitor/app'
-import { ArrowLeft, ArrowRight, AudioLines, Check, Headphones, Lightbulb, Loader, Mic, Play, RotateCcw, SkipForward, Volume2 } from 'lucide-react'
+import { ArrowLeft, ArrowRight, AudioLines, Check, Headphones, Pause, Lightbulb, Loader, Mic, Play, RotateCcw, SkipForward, Volume2 } from 'lucide-react'
 import { m } from 'motion/react'
 import { mascotTier, SparkBurst, VoiceWave } from '../../components/Illustration'
 import { Button, IconButton, Sheet, modeInfo, spring } from '../../components/ui'
@@ -741,7 +741,7 @@ export function Session({ id, config, items: initialItems, settings, voices, par
         <div><strong>{isJourney ? 'Fluency Journey' : focusedReview ? 'Focused practice' : unlimited ? 'Unlimited practice' : modeInfo[config.mode].title}</strong><small>{journey ? `Level ${journey.level.number}${journey.challenge ? ' · Speaking challenge' : ''}` : topic?.short ?? (config.topic === 'custom' ? 'Custom topic' : '')}</small></div>
         <span aria-label={unlimited ? `Sentence ${index + 1}` : `Exercise ${index + 1} of ${items.length}`}>{unlimited ? `#${index + 1}` : `${index + 1}/${items.length}`}</span>
       </header>
-      <div className="unit-track" aria-hidden>{(unlimited ? items.slice(index - index % 8, index - index % 8 + 8) : items).map((entry, offset) => {
+      <div className="unit-track" role="progressbar" aria-label="Practice progress" aria-valuemin={0} aria-valuemax={unlimited ? undefined : items.length} aria-valuenow={index} aria-valuetext={unlimited ? `Sentence ${index + 1}` : `${index} of ${items.length} completed`}>{(unlimited ? items.slice(index - index % 8, index - index % 8 + 8) : items).map((entry, offset) => {
         const i = unlimited ? index - index % 8 + offset : offset
         return <m.span key={entry.id} className={`${i < index && (!isJourney || !attemptsRef.current[i]?.skipped) ? 'filled' : i === index ? 'filled current' : ''}`}
         initial={false} animate={{ scaleX: i <= index ? 1 : .98, opacity: i === index ? .92 : 1 }} transition={spring} />
@@ -810,6 +810,7 @@ export function Session({ id, config, items: initialItems, settings, voices, par
         </div>
       </div>
       <div className="session-actions">
+        {stage === 'review' && config.auto && <Button className="secondary" onClick={pause}><Pause size={17} aria-hidden /> Pause before next</Button>}
         {(!shadow || cloud) && stage !== 'review' && <Button className="secondary"
           disabled={stage === 'processing' || (stage !== 'listening' && !wordCount)} onClick={finishPrompt}>Finish answer</Button>}
         {stage === 'review' && pending && !config.auto && <Button className="primary" onClick={() => advance(pending)}>{index + 1 >= items.length ? 'See report' : 'Next'} <ArrowRight size={17} aria-hidden /></Button>}
