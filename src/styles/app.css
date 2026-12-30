@@ -249,15 +249,20 @@ main {
   height: 32px;
   border-radius: 13px;
   color: inherit;
-  transition: background-color .17s ease;
+  position: relative;
+  isolation: isolate;
 }
 
 .bottom-nav [aria-current="page"] {
   color: var(--teal);
 }
 
-.bottom-nav [aria-current="page"] .nav-icon {
-  background: var(--mint);
+.nav-thumb {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--green);
 }
 
 .button {
@@ -917,6 +922,8 @@ main {
   width: 44px;
   height: 27px;
   flex: 0 0 44px;
+  --switch-offset: 0px;
+  --switch-press: 1;
   padding: 3px;
   background: var(--quiet);
   border: 1px solid var(--line);
@@ -931,18 +938,21 @@ main {
   height: 19px;
   border-radius: 100%;
   background: var(--muted);
-  transition: transform .16s ease;
+  transform: translateX(var(--switch-offset)) scaleX(var(--switch-press));
+  transition: transform 180ms cubic-bezier(.2, .8, .35, 1.08);
 }
 
 .toggle-row input:checked {
+  --switch-offset: 17px;
   background: var(--green);
   border-color: var(--pressed);
 }
 
 .toggle-row input:checked::before {
   background: var(--ink-on-green);
-  transform: translateX(17px);
 }
+
+.toggle-row:active input:enabled { --switch-press: .84; }
 
 .status-list {
   display: grid;
@@ -993,6 +1003,21 @@ main {
   background: var(--surface);
   padding: 13px max(18px, var(--safe-right)) calc(18px + var(--safe-bottom)) max(18px, var(--safe-left));
   border-radius: 23px 23px 0 0;
+}
+
+.sheet-dialog[open] .sheet {
+  transform-origin: center bottom;
+  animation: sheet-enter 190ms cubic-bezier(.2, .75, .25, 1) both;
+}
+
+.sheet-dialog[open]::backdrop { animation: overlay-enter 160ms ease-out both; }
+
+@keyframes sheet-enter {
+  from { opacity: 0; transform: translateY(10px) scale(.99); }
+}
+
+@keyframes overlay-enter {
+  from { opacity: 0; }
 }
 
 .sheet-heading {
@@ -1760,7 +1785,6 @@ main {
 }
 
 .bottom-nav [aria-current="page"] .nav-icon {
-  background: var(--green);
   color: var(--ink-on-green);
 }
 
@@ -1819,6 +1843,8 @@ main {
 }
 
 .level-grid .button {
+  position: relative;
+  isolation: isolate;
   display: grid;
   align-content: center;
   gap: 3px;
@@ -1833,6 +1859,13 @@ main {
 .level-grid .button[aria-pressed="true"] {
   color: var(--teal);
   border-color: var(--teal);
+}
+
+.difficulty-thumb {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
   background: var(--mint);
 }
 
@@ -2137,10 +2170,6 @@ main {
 .microphone:active {
   transform: translateY(3px) scale(.94);
   box-shadow: 0 2px 0 var(--mic-shadow, var(--pressed));
-}
-
-.bottom-nav [aria-current="page"] .nav-icon {
-  animation: nav-pop .26s cubic-bezier(.22, 1.35, .42, 1);
 }
 
 /* Mascot character & flying bluey animations (GPU-composited only) */
@@ -2652,19 +2681,7 @@ main {
   background: linear-gradient(90deg, transparent, #FFFFFF26, transparent);
 }
 
-@keyframes nav-pop {
-  0% {
-    transform: scale(.88);
-  }
 
-  55% {
-    transform: scale(1.12);
-  }
-
-  100% {
-    transform: scale(1);
-  }
-}
 
 @keyframes wave-idle {
   from {

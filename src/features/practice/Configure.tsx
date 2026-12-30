@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
-import { ArrowRight, Headphones } from 'lucide-react'
-import { Button, Segments, Sheet, modeInfo } from '../../components/ui'
+import { useEffect, useId, useState } from 'react'
+import { ArrowRight, Headphones, Loader } from 'lucide-react'
+import { m } from 'motion/react'
+import { Button, Segments, Sheet, modeInfo, selectionGlide } from '../../components/ui'
 import { availableItems, topics, type Mode, type Sentence } from '../../data/content'
 import { interviewAreas } from '../../data/interview-areas'
 import { normalizeRate, rates, voiceName } from '../../screens/Settings'
@@ -38,6 +39,7 @@ export function Configure({ config, setConfig, voices, seen, cached, aiReady, bu
   const count = mode === 'free' ? 1 : mode === 'shadowing' && timed ? config.minutes * 2 : config.count
   const canStart = custom ? aiReady && (config.customTopic?.trim().length ?? 0) >= 2 && config.difficulty !== 'any' : eligible.length > 0 || refill
   const preview = eligible.find(item => 'sequence' in item && item.sequence && config.patterns) ?? eligible[0]
+  const difficultyIndicator = useId()
   return <Sheet title="Choose your lesson" onClose={onClose}>
     <div className="lesson-picker" aria-busy={busy}>
       <Segments<Mode> label="Practice mode" value={mode} onChange={mode => setConfig({ mode, topic: 'any', area: '', revision: undefined, durationMode: 'time', count: mode === 'interview' ? 2 : 8 })}
@@ -66,7 +68,8 @@ export function Configure({ config, setConfig, voices, seen, cached, aiReady, bu
         <legend>Difficulty</legend>
         <div className="level-grid">{levels.map(level =>
           <Button key={level.id} aria-pressed={config.difficulty === level.id} onClick={() => setConfig({ difficulty: level.id })}>
-            {level.title}<small>{level.note}</small>
+            {config.difficulty === level.id && <m.span aria-hidden layoutId={difficultyIndicator} className="difficulty-thumb" transition={selectionGlide} />}
+            <span>{level.title}</span><small>{level.note}</small>
           </Button>)}</div>
         {config.difficulty === 'any' && <small>{custom ? 'Choose a difficulty for the custom lesson.' : 'Your previous setting includes all levels.'}</small>}
       </fieldset>
@@ -139,7 +142,7 @@ export function Configure({ config, setConfig, voices, seen, cached, aiReady, bu
       <footer className="picker-start">
         {error && <p className="supporting" role="alert">{error}</p>}
         {!custom && eligible.length > 0 && <p className="supporting" role="status">{eligible.length} {revision ? 'revision' : 'new'} {mode === 'shadowing' ? 'sentences' : 'prompts'} available{!unlimited && ` · ${Math.min(count, eligible.length)} in this lesson`}</p>}
-        <Button className="primary full" disabled={busy || !canStart} onClick={onStart}>{busy ? 'Creating lesson…' : unlimited ? 'Start unlimited practice' : `Start ${modeInfo[mode].title.toLowerCase()}`} <ArrowRight size={18} aria-hidden /></Button>
+        <Button className="primary full" disabled={busy || !canStart} onClick={onStart}>{busy ? 'Creating lesson…' : unlimited ? 'Start unlimited practice' : `Start ${modeInfo[mode].title.toLowerCase()}`} <span key={String(busy)} className="feedback-icon" aria-hidden>{busy ? <Loader size={18} /> : <ArrowRight size={18} />}</span></Button>
       </footer>
     </div>
   </Sheet>

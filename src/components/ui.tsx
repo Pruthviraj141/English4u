@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ButtonHTMLAttributes, type ReactNode } from 'react'
+import { useEffect, useId, useRef, type ButtonHTMLAttributes, type ReactNode } from 'react'
 import { AnimatePresence, m } from 'motion/react'
 import { AudioLines, BriefcaseBusiness, MessageCircle, X } from 'lucide-react'
 import type { Mode } from '../data/content'
@@ -9,6 +9,7 @@ export const modeInfo = {
   interview: { title: 'Interview practice', note: 'Rehearse HR and technical questions.', icon: BriefcaseBusiness, accent: 'blue' },
 }
 export const spring = { type: 'spring' as const, stiffness: 490, damping: 34 }
+export const selectionGlide = { duration: .2, ease: [0.2, 0.75, 0.25, 1] as const }
 export function Button({ className = '', children, ...props }: ButtonHTMLAttributes<HTMLButtonElement>) {
   return <button type="button" className={`button ${className}`} {...props}>{children}</button>
 }
@@ -29,21 +30,22 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
     dialog?.showModal()
     return () => { dialog?.close() }
   }, [])
-  return <dialog ref={ref} className="sheet-dialog" aria-label={title}
+  return <m.dialog layoutRoot layoutScroll ref={ref} className="sheet-dialog" aria-label={title}
     onCancel={event => { event.preventDefault(); onClose() }}
     onClick={event => { if (event.target === ref.current) onClose() }}>
-    <m.div className="sheet" initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} transition={spring}>
+    <div className="sheet">
       <header className="sheet-heading"><h2>{title}</h2><IconButton label="Close" onClick={onClose}><X size={22} aria-hidden /></IconButton></header>
       {children}
-    </m.div>
-  </dialog>
+    </div>
+  </m.dialog>
 }
 export function Segments<T extends string>({ values, value, onChange, label }: {
   values: readonly { value: T; label: string }[]; value: T; onChange: (value: T) => void; label: string
 }) {
+  const indicatorId = useId()
   return <div className="segmented" role="group" aria-label={label}>
     {values.map(option => <button key={option.value} type="button" aria-pressed={value === option.value} onClick={() => onChange(option.value)}>
-      {value === option.value && <m.span layoutId={label} className="segment-thumb" transition={spring} />}
+      {value === option.value && <m.span layoutId={indicatorId} className="segment-thumb" transition={selectionGlide} aria-hidden />}
       <span>{option.label}</span>
     </button>)}
   </div>

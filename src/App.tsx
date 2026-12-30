@@ -2,8 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { App as NativeApp } from '@capacitor/app'
 import { SystemBars, SystemBarsStyle } from '@capacitor/core'
 import { Activity, House, Mic, Settings2 } from 'lucide-react'
-import { LazyMotion, MotionConfig, domLayout } from 'motion/react'
-import { Button, ScreenMotion, Sheet } from './components/ui'
+import { LazyMotion, MotionConfig, domLayout, m } from 'motion/react'
+import { Button, ScreenMotion, Sheet, selectionGlide } from './components/ui'
 import { Welcome } from './components/Welcome'
 import { availableItems, selectItems, sentenceLength, sentences, prompts, topics, type LessonItem, type Mode, type Sentence } from './data/content'
 import { chapterFor, journeyItems, journeyLevels, type JourneyLevel } from './data/journey'
@@ -488,10 +488,10 @@ export default function App() {
             {page === 'settings' && <Settings settings={settings} onChange={changeSettings} voices={voices} onClear={clear} onBackDialog={setSettingsBack} />}
           </ScreenMotion>}
         </main>
-        {!sessionOpen && !journeyOpen && <nav className="bottom-nav" aria-label="Main navigation">{tabs.map(({ id, label, icon: Icon }) =>
+        {!sessionOpen && !journeyOpen && <m.nav layoutRoot className="bottom-nav" aria-label="Main navigation">{tabs.map(({ id, label, icon: Icon }) =>
           <button key={id} type="button" aria-current={id === page ? 'page' : undefined} onClick={() => changePage(id)}>
-            <span className="nav-icon"><Icon size={22} strokeWidth={id === page ? 2.3 : 1.75} aria-hidden /></span><span>{label}</span>
-          </button>)}</nav>}
+            <span className="nav-icon">{id === page && <m.span className="nav-thumb" layoutId="main-navigation-selection" transition={selectionGlide} aria-hidden />}<Icon size={22} strokeWidth={id === page ? 2.3 : 1.75} aria-hidden /></span><span>{label}</span>
+          </button>)}</m.nav>}
         {config && <Configure config={config} setConfig={patch => {
           if (generation.current) return
           setLessonError('')
