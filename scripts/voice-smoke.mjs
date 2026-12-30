@@ -406,10 +406,15 @@ try {
 
   const curriculum = JSON.parse(readFileSync(new URL('../src/data/journey.json', import.meta.url)))
   const levels = curriculum.chapters.flatMap(chapter => chapter.levels)
-  for (const [index, kind] of ['bus', 'shirt', 'sun', 'bed', 'family'].entries()) {
-    const level = levels.find(level => level.sentences.some(item => composeScene(item.text, '').objects[0].kind === kind))
-    const target = level.sentences.find(item => composeScene(item.text, '').objects[0].kind === kind)
-    const page = await launch({ width: 360, dark: index % 2 === 1, reduced: index % 2 === 0 })
+  for (const [index, kind] of ['bus', 'shirt', 'sun', 'bed', 'family', 'dog', 'dog', 'train'].entries()) {
+    const matches = item => {
+      const { focal, objects } = composeScene(item.text, '')
+      return focal === kind && (kind !== 'train' || objects[0].kind !== kind)
+    }
+    const level = levels.find(level => level.sentences.some(matches))
+    const target = level.sentences.find(matches)
+    const reduced = index % 2 === 0
+    const page = await launch({ width: 360, dark: index % 2 === 1, reduced })
     await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', { name: 'Practice', exact: true }).click()
     await page.locator('.practice-shadowing + .journey-promo').click()
     if (level.number > 10) {
@@ -428,17 +433,43 @@ try {
     }
     await expect(stage.locator('h1')).toHaveText(target.text)
     await expect(stage.locator('.vocabulary-object').first()).toBeDisabled()
-    await shot(page, '360-catalogue-' + kind + '-listening')
+    const sceneShot = `360-catalogue-${kind}${kind === 'dog' && reduced ? '-reduced' : ''}`
+    const dog = stage.locator('.scene-prop .object-dog')
+    if (kind === 'dog') {
+      await expect(dog.locator('.dog-ear')).not.toHaveCSS('transform', 'none')
+      await expect(dog.locator('.dog-eyes')).toBeVisible()
+    }
+    if (kind === 'train') {
+      await expect(stage.locator('.scene-prop .object-train')).toBeVisible()
+      await expect(stage.locator('.vocabulary-object').first()).toHaveText('meeting')
+    }
+    await shot(page, sceneShot + '-listening')
     await page.getByRole('button', { name: 'Pause practice', exact: true }).click()
     const before = await page.evaluate(() => window.voiceFixture.events.filter(item => item.event === 'arm').length)
     const cue = stage.locator('.vocabulary-object').first()
-    await cue.click()
+    if (kind === 'train') { await cue.focus(); await cue.press('Enter') }
+    else await cue.tap()
     await expect(stage.locator('.scene-vocabulary-cue')).toBeVisible()
     await expect(page.getByRole('button', { name: 'Resume practice', exact: true })).toBeVisible()
     expect(await page.evaluate(() => window.voiceFixture.events.filter(item => item.event === 'arm').length)).toBe(before)
-    await shot(page, '360-catalogue-' + kind + '-cue')
-    await cue.click()
+    await shot(page, sceneShot + '-cue')
+    await cue.tap()
     await expect(stage.locator('.scene-vocabulary-cue')).toHaveCount(0)
+    if (kind === 'dog') {
+      await page.getByRole('button', { name: 'Resume practice', exact: true }).tap()
+      await expect(stage).toHaveAttribute('data-pose', 'listening')
+      await page.evaluate(sentence => window.voiceFixture.finish('not ' + sentence), target.text)
+      await expect(stage).toHaveAttribute('data-pose', 'retry')
+      await expect(dog.locator('.dog-brow')).toBeVisible()
+      await shot(page, sceneShot + '-retry')
+      await page.getByRole('button', { name: 'Retry', exact: true }).tap()
+      await expect(stage).toHaveAttribute('data-pose', 'listening')
+      await page.evaluate(sentence => window.voiceFixture.finish(sentence), target.text)
+      await expect(stage).toHaveAttribute('data-pose', 'success')
+      await expect(dog.locator('.dog-happy')).toBeVisible()
+      await expect(dog.locator('.object-tail')).toHaveCSS('animation-name', reduced ? 'none' : 'object-wag')
+      await shot(page, sceneShot + '-success')
+    }
     await page.close()
   }
 
@@ -469,7 +500,13 @@ try {
   const journeyStage = journey.locator('.speaking-stage')
   await expect(journeyStage).toHaveAttribute('data-pose', 'listening')
   const reference = await journeyStage.locator('h1').textContent()
-  await journey.evaluate(reference => window.voiceFixture.finish(reference), reference)
+  const [prefix, tail] = reference.match(/^(.*)\s+(\S+)$/).slice(1)
+  const firstTurn = await journey.evaluate(() => window.voiceFixture.turnId)
+  await journey.evaluate(prefix => window.voiceFixture.finish(prefix), prefix)
+  await expect.poll(() => journey.evaluate(previous => window.voiceFixture.turnId ?? previous, firstTurn)).not.toBe(firstTurn)
+  await expect(journeyStage).toHaveAttribute('data-pose', 'listening')
+  await expect(journeyStage.locator('h1')).toHaveText(reference)
+  await journey.evaluate(tail => window.voiceFixture.finish(tail), tail)
   await expect(journeyStage).toHaveAttribute('data-pose', 'success')
   await expect.poll(() => journey.evaluate(() => {
     const profile = JSON.parse(localStorage.getItem('CapacitorStorage.profileId'))
@@ -536,6 +573,11 @@ try {
 
   const voicePage = await launch({ voicesReady: false })
   await voicePage.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', { name: 'Settings', exact: true }).click()
+  const recognitionLanguage = voicePage.getByLabel('Recognition language')
+  await recognitionLanguage.selectOption('en-US')
+  await expect(voicePage.getByText('Another English pack is installed', { exact: true })).toBeVisible()
+  await recognitionLanguage.selectOption('en-IN')
+  await expect(voicePage.getByText('Available', { exact: true })).toBeVisible()
   const voicePicker = voicePage.getByLabel('English voice')
   await expect(voicePicker.locator('option[value="fixture-india-offline"]')).toHaveCount(0)
   await voicePage.evaluate(() => window.voiceFixture.finishVoiceLoading())
@@ -582,6 +624,12 @@ try {
 
   for (const missing of [{ offline: false, granted: true }, { offline: false, granted: false }]) {
     const page = await launch(missing)
+    if (missing.granted) {
+      await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', { name: 'Settings', exact: true }).click()
+      await expect(page.getByText('No English pack found', { exact: true })).toBeVisible()
+      await expect(page.getByText(/download an English recognition pack/)).toBeVisible()
+      await expect(page.getByRole('switch', { name: 'Allow system recognition' })).not.toBeChecked()
+    }
     const stage = await startDaily(page, 'Food')
     await expect(stage).toHaveAttribute('data-pose', 'retry')
     await expect(page.getByText(missing.granted ? /could not verify an offline English speech pack/ : /Allow microphone access/)).toBeVisible()
