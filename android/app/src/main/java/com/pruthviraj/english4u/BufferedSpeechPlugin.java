@@ -5,9 +5,12 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.media.AudioAttributes;
 import android.media.AudioFocusRequest;
+import android.media.AudioDeviceInfo;
 import android.media.AudioFormat;
 import android.media.AudioManager;
 import android.media.AudioRecord;
+import android.media.AudioRecordingConfiguration;
+import android.media.AudioRouting;
 import android.media.AudioTimestamp;
 import android.media.MediaRecorder;
 import android.os.Build;
@@ -34,6 +37,7 @@ import java.io.IOException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 
 @CapacitorPlugin(name = "BufferedSpeech")
 public class BufferedSpeechPlugin extends Plugin {
@@ -54,7 +58,7 @@ public class BufferedSpeechPlugin extends Plugin {
     @PluginMethod
     public void checkBuffering(PluginCall call) {
         main.post(() -> {
-            if (!canCapture() || turn != null || probe != null || Build.VERSION.SDK_INT < 33 ||
+            if (captureBlock() != null || turn != null || probe != null || Build.VERSION.SDK_INT < 33 ||
                 !SpeechRecognizer.isOnDeviceRecognitionAvailable(getContext())) {
                 capability(call, false);
                 return;
@@ -120,9 +124,10 @@ public class BufferedSpeechPlugin extends Plugin {
         call.resolve(new JSObject().put("available", available));
     }
 
-    private boolean canCapture() {
-        return foreground && getContext().checkSelfPermission(Manifest.permission.RECORD_AUDIO)
-            == PackageManager.PERMISSION_GRANTED;
+    private String captureBlock() {
+        if (!foreground) return "MIC_BACKGROUND";
+        return getContext().checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+            ? null : "MIC_PERMISSION_LOST";
     }
 
     @PluginMethod
@@ -132,8 +137,9 @@ public class BufferedSpeechPlugin extends Plugin {
             String id = call.getString("turnId", "");
             boolean offline = call.getBoolean("offline", false);
             boolean buffered = call.getBoolean("buffered", false);
-            if (!canCapture() || turn != null || probe != null || id.isEmpty()) {
-                call.reject("The microphone is unavailable.", "MIC_UNAVAILABLE");
+            String blocked = captureBlock();
+            if (blocked != null || turn != null || probe != null || id.isEmpty()) {
+                call.reject("The microphone is unavailable.", blocked != null ? blocked : "MIC_UNAVAILABLE");
                 return;
             }
             if (buffered && (!offline || Build.VERSION.SDK_INT < 33 || !language.equals(verifiedLanguage))) {
@@ -145,7 +151,7 @@ public class BufferedSpeechPlugin extends Plugin {
             try {
                 createRecognizer(current);
                 if (buffered) {
-                    warmMicrophone();
+                    warmMicrophone(current);
                     // The reader runs with an empty pipe. No microphone frame crosses the
                     // gate until the reference media has actually ended.
                     startRecognizer(current);
@@ -189,12 +195,26 @@ public class BufferedSpeechPlugin extends Plugin {
     public void openGate(PluginCall call) {
         main.post(() -> {
             Turn current = requestedTurn(call);
-            if (!canCapture() || current == null || current.gateNs != 0) {
+            if (current == null || current.gateNs != 0) {
                 call.reject("The listening turn is no longer active.");
+                return;
+            }
+            String blocked = captureBlock();
+            if (blocked != null) {
+                end(current, "error", blocked, true);
+                call.reject("The microphone is unavailable.", blocked);
                 return;
             }
             main.removeCallbacks(current.armTimeout);
             try {
+                if (current.buffered && Build.VERSION.SDK_INT >= 29) {
+                    blocked = checkInput(current, microphone, true);
+                    if (blocked != null) {
+                        end(current, "error", blocked, true);
+                        call.reject("The microphone is unavailable.", blocked);
+                        return;
+                    }
+                }
                 // Leave focus with the example until playback ends. In direct mode
                 // the Android provider owns the microphone and can manage its own focus.
                 if (current.buffered && !requestCaptureFocus(current)) {
@@ -267,12 +287,14 @@ public class BufferedSpeechPlugin extends Plugin {
             .putExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION, RecognizerIntent.EXTRA_AUDIO_SOURCE);
     }
 
-    private void warmMicrophone() {
+    @RequiresApi(29)
+    private void warmMicrophone(Turn current) {
         int minimum = AudioRecord.getMinBufferSize(SAMPLE_RATE, RECORDING_CHANNELS, ENCODING);
         if (minimum <= 0) throw new IllegalStateException("AudioRecord format is unavailable");
         AudioRecord input = new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, SAMPLE_RATE,
             RECORDING_CHANNELS, ENCODING, Math.max(minimum, FRAME_BYTES * 4));
         try {
+            watchInput(current, input);
             input.startRecording();
             if (input.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) {
                 throw new IllegalStateException("AudioRecord did not start");
@@ -281,9 +303,51 @@ public class BufferedSpeechPlugin extends Plugin {
             new Thread(() -> pump(input), "English4u microphone").start();
         } catch (RuntimeException error) {
             microphone = null;
+            detachInput(current);
             input.release();
             throw error;
         }
+    }
+
+    @RequiresApi(29)
+    private void watchInput(Turn current, AudioRecord input) {
+        AudioRouting.OnRoutingChangedListener routeListener = router -> inputChanged(current, input);
+        AudioManager.AudioRecordingCallback recordingListener = new AudioManager.AudioRecordingCallback() {
+            @Override public void onRecordingConfigChanged(List<AudioRecordingConfiguration> configs) {
+                inputChanged(current, input);
+            }
+        };
+        input.addOnRoutingChangedListener(routeListener, main);
+        current.detachInput = () -> {
+            input.removeOnRoutingChangedListener(routeListener);
+            input.unregisterAudioRecordingCallback(recordingListener);
+        };
+        input.registerAudioRecordingCallback(main::post, recordingListener);
+    }
+
+    @RequiresApi(29)
+    private void inputChanged(Turn current, AudioRecord input) {
+        if (turn != current || microphone != input || current.finishing) return;
+        String interrupted = checkInput(current, input, false);
+        if (interrupted != null) end(current, "error", interrupted, true);
+    }
+
+    @RequiresApi(29)
+    private String checkInput(Turn current, AudioRecord input, boolean openingGate) {
+        String blocked = captureBlock();
+        if (blocked != null) return blocked;
+        if (input == null) return "BUFFERED_AUDIO";
+        AudioRecordingConfiguration config = input.getActiveRecordingConfiguration();
+        AudioDeviceInfo device = input.getRoutedDevice();
+        boolean silenced = config != null && config.isClientSilenced();
+        boolean gateOpen = current.gateNs != 0;
+        return current.input.observe(device != null ? device.getId() : 0, silenced && (gateOpen || openingGate), gateOpen);
+    }
+
+    private void detachInput(Turn current) {
+        if (current.detachInput == null) return;
+        try { current.detachInput.run(); } catch (RuntimeException ignored) {}
+        current.detachInput = null;
     }
 
     private void pump(AudioRecord input) {
@@ -292,6 +356,7 @@ public class BufferedSpeechPlugin extends Plugin {
         AudioTimestamp timestamp = new AudioTimestamp();
         long framesRead = 0;
         boolean drained = false;
+        String inputError = "BUFFERED_AUDIO";
         try {
             while (microphone == input) {
                 Turn current = turn;
@@ -299,7 +364,13 @@ public class BufferedSpeechPlugin extends Plugin {
                 long gateAtRead = current.gateNs;
                 boolean accepting = !current.finishing;
                 int count = input.read(frame, 0, frame.length, AudioRecord.READ_BLOCKING);
-                if (microphone != input || turn != current || count < 0) break;
+                if (microphone != input || turn != current) break;
+                if (count < 0) {
+                    String blocked = captureBlock();
+                    if (blocked != null) inputError = blocked;
+                    else if (count == AudioRecord.ERROR_DEAD_OBJECT) inputError = "MIC_ROUTE_CHANGED";
+                    break;
+                }
                 long firstFrame = framesRead;
                 framesRead += count / SpeechPcm.BYTES_PER_SAMPLE;
                 long gate = current.gateNs;
@@ -334,12 +405,18 @@ public class BufferedSpeechPlugin extends Plugin {
             // Report a failure unless this pump is already being replaced or closed.
         } finally {
             boolean completed = drained;
+            String errorCode = inputError;
             main.post(() -> {
-                // The blocking read has returned. Serialize release with stop on main.
+                // The blocking read has returned. Serialize listener removal, stop and release.
+                if (microphone == input) {
+                    microphone = null;
+                    Turn current = turn;
+                    if (current != null) {
+                        detachInput(current);
+                        if (!completed) end(current, "error", errorCode, true);
+                    }
+                }
                 input.release();
-                if (microphone != input) return;
-                microphone = null;
-                if (!completed && turn != null) end(turn, "error", "BUFFERED_AUDIO", true);
             });
         }
     }
@@ -397,19 +474,19 @@ public class BufferedSpeechPlugin extends Plugin {
     @PluginMethod
     public void close(PluginCall call) {
         main.post(() -> {
-            closeResources();
+            closeResources(null);
             call.resolve();
         });
     }
 
     @Override protected void handleOnPause() {
         foreground = false;
-        main.post(this::closeResources);
+        main.post(() -> closeResources("MIC_BACKGROUND"));
     }
     @Override protected void handleOnResume() { main.post(() -> foreground = true); }
     @Override protected void handleOnDestroy() {
         foreground = false;
-        main.post(this::closeResources);
+        main.post(() -> closeResources("MIC_BACKGROUND"));
     }
 
     private Turn requestedTurn(PluginCall call) {
@@ -417,9 +494,9 @@ public class BufferedSpeechPlugin extends Plugin {
         return current != null && current.id.equals(call.getString("turnId")) ? current : null;
     }
 
-    private void closeResources() {
+    private void closeResources(String code) {
         if (probe != null) finishProbe(probe, false);
-        if (turn != null) end(turn, "forceStop", null, true);
+        if (turn != null) end(turn, "forceStop", code, true);
         else destroyRecognizer();
     }
 
@@ -452,6 +529,7 @@ public class BufferedSpeechPlugin extends Plugin {
         if (current.armTimeout != null) main.removeCallbacks(current.armTimeout);
         if (current.turnTimeout != null) main.removeCallbacks(current.turnTimeout);
         if (current.finishTimeout != null) main.removeCallbacks(current.finishTimeout);
+        detachInput(current);
         AudioRecord active = microphone;
         microphone = null;
         if (active != null) {
@@ -492,6 +570,8 @@ public class BufferedSpeechPlugin extends Plugin {
         volatile long gateNs;
         volatile InputPipe pipe;
         int generation;
+        final CaptureInput input = new CaptureInput();
+        Runnable detachInput;
         Runnable abandonFocus;
         Runnable armTimeout;
         Runnable turnTimeout;
@@ -661,6 +741,10 @@ public class BufferedSpeechPlugin extends Plugin {
 
         @Override public void onError(int error) {
             if (!active()) return;
+            if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
+                end(current, "error", "MIC_PERMISSION_LOST", true);
+                return;
+            }
             if (current.gateNs == 0) {
                 resetPrewarm();
                 return;

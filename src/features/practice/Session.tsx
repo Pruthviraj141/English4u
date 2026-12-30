@@ -609,6 +609,7 @@ export function Session({ id, config, items: initialItems, settings, voices, par
             continue
           }
           if (failure instanceof CaptureSuspended) {
+            nativeTarget.current = null
             pause()
             setError(failure.message)
             return

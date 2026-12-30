@@ -2,6 +2,7 @@ package com.pruthviraj.english4u;
 
 import org.junit.Test;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
 
 public class SpeechCaptureTest {
     @Test public void dropsNarratorFramesAndRetainsTheFirstLearnerSamples() {
@@ -11,6 +12,21 @@ public class SpeechCaptureTest {
         assertEquals(2, SpeechPcm.firstSampleOffset(timestamp + 1, 0, 0, timestamp, 160));
         assertEquals(0, SpeechPcm.firstSampleOffset(timestamp, 0, 0, timestamp, 160));
         assertEquals(0, SpeechPcm.firstSampleOffset(timestamp + 5_000_000, 80, 0, timestamp, 160));
+    }
+
+    @Test public void aRouteChangeDuringListeningEndsTheTurnButWarmupCanReroute() {
+        CaptureInput input = new CaptureInput();
+        assertNull(input.observe(2, false, false));
+        assertNull(input.observe(7, false, false));
+        assertNull(input.observe(0, false, true));
+        assertNull(input.observe(7, false, true));
+        assertEquals("MIC_ROUTE_CHANGED", input.observe(2, false, true));
+    }
+
+    @Test public void aSilencedRecorderCannotOpenTheGateOrKeepListening() {
+        CaptureInput input = new CaptureInput();
+        assertEquals("MIC_SILENCED", input.observe(2, true, false));
+        assertEquals("MIC_SILENCED", input.observe(2, true, true));
     }
 
     @Test public void duplicateTimestampsUpdateOneSegmentAndKeepActualRepetition() {

@@ -12,6 +12,7 @@ Settings previews each bundled voice with the same sentence. Android engines can
 - Repeat on a device that uses the direct Android recognition route. Try a brief mid-sentence pause and a quiet room. Leave one turn silent and verify it pauses without replaying.
 - Play an example near a fan or television. Check whether the narrator or background words appear in the transcript. Inspect a sentence with a correction or a change in negation.
 - Pause, replay, skip, and retry during a longer session. Put the app in the background during narration and during listening. Buffered capture can light Android's microphone indicator while the example plays, with the recognition gate closed. Check that the indicator clears when you pause or leave and that returning to the app leaves practice paused.
+- In a buffered turn, try switching between the phone, a wired headset, and a Bluetooth headset. If Android changes the recording input while you speak, check that the app pauses, leaves the sentence unscored, and lets you resume on the current input. Repeat with Android’s microphone privacy switch.
 - Test with microphone permission denied and again with the offline pack missing. Confirm the Settings guidance and test the direct system route only after enabling it.
 - Complete a Journey level and reopen the preview to confirm that progress returns.
 

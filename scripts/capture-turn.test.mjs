@@ -220,3 +220,30 @@ test('meter events do not signal microphone readiness and focus loss interrupts 
   await interrupted
   assert.equal(f.listenerCount, 0)
 })
+
+
+test('permission denial while arming cancels the turn before the example ends', async () => {
+  const f = fixture()
+  const narration = deferred()
+  f.bridge.arm = async () => { throw Object.assign(new Error(), { code: 'MIC_PERMISSION_LOST' }) }
+  const capture = startCapture(f.bridge, 'en-IN', true, 20, () => {}, () => {},
+    { buffered: true, startAfter: narration.startAfter })
+  await assert.rejects(capture.result, /Microphone access was lost/)
+  assert.equal(f.listenerCount, 0)
+  narration.end()
+  await flush()
+  assert.ok(!f.events.includes('gate'))
+})
+
+test('a route change clears the active turn without accepting partial speech', async () => {
+  const f = fixture()
+  const capture = startCapture(f.bridge, 'en-IN', true, 20, () => {}, () => {}, { buffered: true })
+  const interrupted = assert.rejects(capture.result, /The microphone changed/)
+  await flush()
+  f.state('captureAccepted')
+  f.words('Some incomplete words')
+  f.state('stopped', { reason: 'error', errorCode: 'MIC_ROUTE_CHANGED' })
+  f.words('A late result', true)
+  await interrupted
+  assert.equal(f.listenerCount, 0)
+})

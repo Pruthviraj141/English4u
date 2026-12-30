@@ -57,6 +57,23 @@ export class RecognitionInterrupted extends Error {}
 export class CaptureSuspended extends Error {}
 export class BufferedSpeechUnavailable extends Error {}
 
+const capturePauseMessages: Record<string, string> = {
+  AUDIO_FOCUS_LOST: 'Audio was interrupted. Tap Resume when you’re ready.',
+  MIC_BACKGROUND: 'Practice paused when the app went into the background.',
+  MIC_PERMISSION_LOST: 'Microphone access was lost. Allow access in Android settings, then tap Resume.',
+  MIC_ROUTE_CHANGED: 'The microphone changed. Tap Resume to try this turn again.',
+  MIC_SILENCED: 'Android muted the microphone. Check the microphone switch or close other apps using it, then tap Resume.',
+}
+
+function suspendedCapture(code: unknown) {
+  if (typeof code === 'string' && Object.hasOwn(capturePauseMessages, code)) {
+    return new CaptureSuspended(capturePauseMessages[code])
+  }
+}
+function bridgeCode(error: unknown) {
+  return error && typeof error === 'object' && 'code' in error ? error.code : undefined
+}
+
 export function startCapture(
   bridge: SpeechBridge,
   language: string,
@@ -146,9 +163,12 @@ export function startCapture(
 
   function complete(reason?: string, code?: string, cancelNative = false) {
     if (settled) return
-    if (code === 'AUDIO_FOCUS_LOST') {
-      void settle(new CaptureSuspended('Audio was interrupted. Tap Resume when you’re ready.'))
-    } else if (words(latest).length && reason !== 'forceStop') {
+    const suspended = suspendedCapture(code)
+    if (suspended || reason === 'forceStop') {
+      void settle(suspended ?? new CaptureSuspended('Audio was interrupted. Tap Resume when you’re ready.'), undefined, cancelNative)
+    } else if (code === 'MIC_INTERRUPTED') {
+      void settle(new RecognitionInterrupted('Android speech recognition was interrupted. Tap Start to try again.'), undefined, cancelNative)
+    } else if (words(latest).length) {
       timing(isFinal ? 'finalTranscript' : 'partialUsed')
       void settle(undefined, {
         text: latest,
@@ -158,8 +178,6 @@ export function startCapture(
       }, cancelNative)
     } else if (buffered && code === 'BUFFERED_AUDIO') {
       void settle(new BufferedSpeechUnavailable(), undefined, cancelNative)
-    } else if (code === 'MIC_INTERRUPTED' || reason === 'forceStop') {
-      void settle(new RecognitionInterrupted('Android speech recognition was interrupted. Tap Start to try again.'), undefined, cancelNative)
     } else if (code && code !== 'ERROR_NO_MATCH' && code !== 'ERROR_SPEECH_TIMEOUT') {
       void settle(new Error('Android could not use this microphone or speech language. Check Settings and try again.'), undefined, cancelNative)
     } else {
@@ -205,7 +223,9 @@ export function startCapture(
               break
             case 'stopped':
               timing('recognizerStopped', event.nativeMs)
-              if (!gating) {
+              if (suspendedCapture(event.errorCode) || event.reason === 'forceStop') {
+                complete(event.reason, event.errorCode)
+              } else if (!gating) {
                 armError = buffered ? new BufferedSpeechUnavailable()
                   : new RecognitionInterrupted('Android could not prepare the microphone. Tap Start to try again.')
               } else complete(event.reason, event.errorCode)
@@ -272,8 +292,10 @@ export function startCapture(
       await bridge.arm({
         ...key, language, offline, buffered,
         silenceMs: targetText ? SHADOW_NATIVE_SILENCE_MS : 3200,
-      }).catch(() => {
-        armError = buffered ? new BufferedSpeechUnavailable()
+      }).catch(error => {
+        const suspended = suspendedCapture(bridgeCode(error))
+        if (suspended) void settle(suspended, undefined, true)
+        else armError = buffered ? new BufferedSpeechUnavailable()
           : new RecognitionInterrupted('Android could not prepare the microphone. Tap Start to try again.')
       })
       clearTimeout(startupTimer)
@@ -287,11 +309,10 @@ export function startCapture(
       await bridge.openGate(key)
     } catch (failure) {
       if (settled) return
-      if (gating) {
-        if (failure && typeof failure === 'object' && 'code' in failure && failure.code === 'AUDIO_FOCUS_LOST') {
-          complete('error', 'AUDIO_FOCUS_LOST', true)
-        } else failStart()
-      } else await settle(failure instanceof Error ? failure : new Error('Audio was interrupted. Tap Start to try again.'), undefined, true)
+      const suspended = suspendedCapture(bridgeCode(failure))
+      if (suspended) await settle(suspended, undefined, true)
+      else if (gating) failStart()
+      else await settle(failure instanceof Error ? failure : new Error('Audio was interrupted. Tap Start to try again.'), undefined, true)
     }
   }
 
