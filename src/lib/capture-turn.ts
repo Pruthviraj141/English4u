@@ -173,7 +173,7 @@ export function startCapture(
       void settle(undefined, {
         text: latest,
         seconds: Math.max(0.4, voicedMs / 1000),
-        endedNaturally: !stopping && reason === 'results',
+        endedNaturally: !stopping && (reason === 'results' || code === 'ERROR_NO_MATCH' || code === 'ERROR_SPEECH_TIMEOUT'),
         final: isFinal,
       }, cancelNative)
     } else if (buffered && code === 'BUFFERED_AUDIO') {
@@ -258,7 +258,7 @@ export function startCapture(
           const transcript = joinSpeechTurns(previousText, latest)
           const progress = targetText ? sentenceProgress(targetText, transcript) : null
           silenceBudget = endpointSilenceMs(!!targetText, progress?.spoken ?? words(latest).length,
-            progress?.isComplete ?? false, progress?.ratio ?? 0)
+            progress?.isComplete ?? false, progress?.ratio ?? 0, progress?.awaitingTail)
           if (progress?.isComplete) completeTimer = setTimeout(finish, COMPLETE_TRANSCRIPT_CAP_MS)
           scheduleSilence()
         }),

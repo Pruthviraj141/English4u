@@ -10,6 +10,8 @@ Settings previews each bundled voice with the same sentence. Android engines can
 
 **Settings → Microphone** shows whether the chosen recognition language or another English pack is installed. Download an offline speech recognition pack in the Android speech provider’s settings. Narrator voices and recognition packs are separate downloads.
 
+Turn **Phrase pauses** on below the practice sentence to see slashes where the sentence has a comma or semicolon. You can toggle it while speaking. The marks are visual guides only.
+
 ## Physical Android check
 
 The cloud checks use synthetic reference audio and mocked speech callbacks. The cloud has no attached phone, Android emulator, or KVM device. Install/start, real offline recognition, Bluetooth and wired route switching, narrator bleed, and first/last word retention still need a physical phone run.
@@ -17,7 +19,7 @@ The cloud checks use synthetic reference audio and mocked speech callbacks. The 
 The candidate now merges timestamped speech segments, pauses interrupted capture, offers installed offline Android narrators, keeps partial transcripts unscored, and supports reference replay during review. Picture cues follow sentence vocabulary and stay disabled during listening. Continue later keeps the current lesson and its in-memory recordings available until the session is closed.
 
 - With the en-IN offline speech pack installed, turn on airplane mode and leave **Allow system recognition** off. Open a Journey sentence. Speak as the example ends and compare the first and last words in the transcript. Repeat at 1× and 2×, with speakers and headphones.
-- Repeat on a device that uses the direct Android recognition route. Try a brief mid-sentence pause in a quiet room. If Android ends the turn before the final word, try saying just the remaining word when practice listens again. Leave one turn silent and verify it pauses without replaying.
+- Repeat on a device that uses the direct Android recognition route. Try a mid-sentence pause in a quiet room. If Android ends the turn early and the app says **Continue the sentence**, finish the rest of the sentence. Let the continuation time out once and confirm it stays on that sentence without a score. Leave one turn silent and verify it pauses without replaying.
 - Play an example near a fan or television. Check whether the narrator or background words appear in the transcript. Inspect a sentence with a correction or a change in negation.
 - Pause, replay, skip, and retry during a longer session. Put the app in the background during narration and during listening. Buffered capture can light Android's microphone indicator while the example plays, with the recognition gate closed. Check that the indicator clears when you pause or leave and that returning to the app leaves practice paused.
 - In a buffered turn, try switching between the phone, a wired headset, and a Bluetooth headset. If Android changes the recording input while you speak, check that the app pauses, leaves the sentence unscored, and lets you resume on the current input. Repeat with Android’s microphone privacy switch.

@@ -115,8 +115,8 @@ test('a mid-sentence pause remains open, then a complete tail drains and accepts
   await flush()
   f.state('captureAccepted')
   f.words('I will send')
-  time += 1700
-  t.mock.timers.tick(1700)
+  time += 3500
+  t.mock.timers.tick(3500)
   assert.ok(!f.events.includes('stop'))
   f.words('I will send the file after lunch')
   time += 640
@@ -129,6 +129,20 @@ test('a mid-sentence pause remains open, then a complete tail drains and accepts
   f.words('I will send the file after dinner.', true)
   f.state('stopped', { reason: 'userStop' })
   assert.equal((await round.result).text, 'I will send the file after dinner.')
+})
+
+test('Android timeout with words preserves the unfinished transcript for continuation', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const f = fixture()
+  const round = startCapture(f.bridge, 'en-IN', true, 20, () => {}, () => {}, {
+    targetText: 'I will wait here.',
+  })
+  await flush()
+  f.state('recognizerReady')
+  f.words('I will wait')
+  f.state('stopped', { reason: 'error', errorCode: 'ERROR_SPEECH_TIMEOUT' })
+  assert.deepEqual(await round.result, { text: 'I will wait', seconds: .4, endedNaturally: true, final: false })
+  assert.equal(f.listenerCount, 0)
 })
 
 test('a failed arm waits for playback; direct recognition uses its actual readiness event', async () => {

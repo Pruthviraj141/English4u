@@ -14,6 +14,7 @@ interface CountedAttempt {
   skipped?: boolean
   evaluated: { score: number } | null
   finalTranscript?: boolean
+  incompleteSentence?: boolean
 }
 
 export function practiceTotals(): PracticeTotals {
@@ -24,7 +25,7 @@ export function countPractice(totals: PracticeTotals, attempt: CountedAttempt, t
   if (attempt.skipped || (!attempt.speech && !attempt.recorded)) return
   totals.completed++
   totals.seconds += attempt.seconds
-  if (attempt.evaluated && attempt.finalTranscript !== false) {
+  if (attempt.evaluated && attempt.finalTranscript !== false && !attempt.incompleteSentence) {
     totals.scored++
     totals.scores += attempt.evaluated.score
   }

@@ -8,8 +8,11 @@ export function sentenceProgress(target: string, spoken: string) {
   const ratio = total ? matched / total : 0
   const reachedEnd = result?.reachedEnd ?? false
   const isComplete = reachedEnd && result?.wer === 0
+  const lastTarget = result?.lastTarget ?? -1
+  const clearOpening = states[0] === 'exact' && states[1] === 'exact'
+  const awaitingTail = matched >= 2 && (clearOpening || ratio >= .2) && lastTarget < total - 1
   return { states, matched, total, spoken: words(spoken).length, ratio, reachedEnd, isComplete,
-    lastTarget: result?.lastTarget ?? -1, isInstantDone: isComplete }
+    lastTarget, awaitingTail, isInstantDone: isComplete }
 }
 
 export function isSentenceLikelyComplete(target: string, spoken: string): boolean {
@@ -17,7 +20,7 @@ export function isSentenceLikelyComplete(target: string, spoken: string): boolea
 }
 
 export const NO_SPEECH_TIMEOUT_MS = 6500
-export const SHADOW_NATIVE_SILENCE_MS = 3500
+export const SHADOW_NATIVE_SILENCE_MS = 4200
 /**
  * Maximum time (ms) to keep listening after the last NEW transcript word once the
  * target sentence is complete, so ambient room noise never traps the mic open.
@@ -25,18 +28,18 @@ export const SHADOW_NATIVE_SILENCE_MS = 3500
 export const COMPLETE_TRANSCRIPT_CAP_MS = 1150
 
 // Responsive human-paced timing: keep natural pauses open, close promptly after completion.
-export function endpointSilenceMs(hasTarget: boolean, spokenWordCount: number, complete: boolean, ratio = complete ? 1 : 0): number {
+export function endpointSilenceMs(hasTarget: boolean, spokenWordCount: number, complete: boolean, ratio = complete ? 1 : 0, awaitingTail = false): number {
   if (!hasTarget) return 2900
   if (complete) return ratio >= .94 ? 650 : 950
+  if (awaitingTail) return SHADOW_NATIVE_SILENCE_MS
   if (spokenWordCount < 2) return 3200
   return ratio >= .78 ? 1800 : 2400
 }
 
 // Native engines can stop mid-sentence even when a longer pause was requested.
 export function shouldContinueShadowing(target: string, transcript: string) {
-  const progress = sentenceProgress(target, transcript)
   // A substitution at the end is evidence to review, not an absent tail.
-  return progress.matched >= 2 && progress.ratio >= .2 && progress.lastTarget < progress.total - 1
+  return sentenceProgress(target, transcript).awaitingTail
 }
 
 export function joinSpeechTurns(first: string, next: string) {

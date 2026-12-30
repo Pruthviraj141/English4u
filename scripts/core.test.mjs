@@ -151,11 +151,13 @@ test('sentence-aware speech endpointing prevents premature mid-sentence cutoff',
   assert.equal(isSentenceLikelyComplete(target, 'I really enjoy walking in the park after work every'), false)
   assert.equal(isSentenceLikelyComplete('The report is on the desk near my other desk.', 'The report is on the desk'), false)
   assert.equal(shouldContinueShadowing(target, 'I really enjoy walking in the park'), true)
+  assert.equal(shouldContinueShadowing('I really enjoy taking a long walk in the park after work every evening.', 'I really'), true)
   assert.equal(shouldContinueShadowing(target, 'I really enjoy walking in the park after work every'), true)
   assert.equal(shouldContinueShadowing(target, 'I really enjoy walking in the park after work every morning'), false)
   assert.equal(shouldContinueShadowing(target, 'I really enjoy walking in the park after work every evening'), false)
   assert.equal(joinSpeechTurns('I will send', 'the file after lunch.'), 'I will send the file after lunch.')
   assert.equal(joinSpeechTurns('I will send', 'I will send the file shortly.'), 'I will send I will send the file shortly.')
+  assert.equal(align('Go go now', joinSpeechTurns('Go', 'go now')).score, 100)
   // Short sentences require full completion.
   assert.equal(isSentenceLikelyComplete('Good morning.', 'Good'), false)
   assert.equal(sentenceProgress('Good morning.', 'Good morning').isInstantDone, true)
@@ -308,16 +310,17 @@ test('practice totals persist effort incrementally while keeping partial results
     countPractice(totals, { speech: 'Synthetic transcript', seconds: 2, evaluated: { score: 80 } }, '2026-12-30')
   }
   countPractice(totals, { speech: 'Partial transcript', seconds: 1, evaluated: { score: 25 }, finalTranscript: false }, '2026-12-31')
+  countPractice(totals, { speech: 'Unfinished sentence', seconds: 1, evaluated: { score: 75 }, finalTranscript: true, incompleteSentence: true }, '2026-12-31')
   countPractice(totals, { speech: '', seconds: 0, evaluated: null, skipped: true }, '2026-12-31')
-  assert.equal(totals.completed, 26)
-  assert.equal(totals.seconds, 51)
+  assert.equal(totals.completed, 27)
+  assert.equal(totals.seconds, 52)
   assert.equal(totals.scores / totals.scored, 80)
-  assert.deepEqual(totals.days['2026-12-31'], { completed: 1, seconds: 1 })
+  assert.deepEqual(totals.days['2026-12-31'], { completed: 2, seconds: 2 })
   const snapshot = { ...totals, days: { ...totals.days } }
   countPractice(snapshot, { speech: 'Pending correction', seconds: 3, evaluated: { score: 100 } }, '2026-12-31')
-  assert.equal(snapshot.completed, 27)
-  assert.equal(totals.completed, 26)
-  assert.equal(totals.days['2026-12-31'].completed, 1)
+  assert.equal(snapshot.completed, 28)
+  assert.equal(totals.completed, 27)
+  assert.equal(totals.days['2026-12-31'].completed, 2)
 })
 
 test('ordinary words that match object property names remain valid transcript tokens', () => {

@@ -20,6 +20,7 @@ export interface Attempt {
   seconds: number
   evaluated: ReturnType<typeof align>
   finalTranscript?: boolean
+  incompleteSentence?: boolean
   recording?: string
   recorded?: boolean
   recordingWindow?: boolean
@@ -71,19 +72,19 @@ export function Report({ config, attempts, planned, endNotice, voices, reduced, 
   const completed = attempts.filter(attempt => !attempt.skipped && (!journey || words(attempt.speech).length > 0 || attempt.recorded))
   const seconds = completed.reduce((sum, attempt) => sum + attempt.seconds, 0)
   const recognisedWords = completed.reduce((sum, attempt) => sum + words(attempt.speech).length, 0)
-  const timed = completed.filter(attempt => !attempt.recordingWindow && attempt.finalTranscript !== false && !!attempt.speech && attempt.seconds >= 1)
+  const timed = completed.filter(attempt => !attempt.recordingWindow && attempt.finalTranscript !== false && !attempt.incompleteSentence && !!attempt.speech && attempt.seconds >= 1)
   const timedWords = timed.reduce((sum, attempt) => sum + words(attempt.speech).length, 0)
   const timedSeconds = timed.reduce((sum, attempt) => sum + attempt.seconds, 0)
-  const scoreList = completed.flatMap(attempt => attempt.evaluated && attempt.finalTranscript !== false ? [attempt.evaluated.score] : [])
+  const scoreList = completed.flatMap(attempt => attempt.evaluated && attempt.finalTranscript !== false && !attempt.incompleteSentence ? [attempt.evaluated.score] : [])
   const score = scoreList.length ? Math.round(scoreList.reduce((sum, value) => sum + value, 0) / scoreList.length) : null
   const hasSpeaking = completed.some(attempt => !!attempt.speech || !!attempt.recorded)
   const wpm = timedSeconds >= 10 && timedWords > 0 ? Math.round(timedWords * 60 / timedSeconds) : null
   const guided = config.mode === 'shadowing' && config.approach === 'guided'
   const rows = attempts.map((attempt, index) => ({ attempt, number: index + 1 }))
-  const focusAttempts = guided ? rows.filter(({ attempt }) => !attempt.skipped && (attempt.finalTranscript === false
+  const focusAttempts = guided ? rows.filter(({ attempt }) => !attempt.skipped && (attempt.finalTranscript === false || attempt.incompleteSentence
     ? !!attempt.speech : !!attempt.evaluated && attempt.evaluated.score < 100)) : []
   const focusWords = new Set(focusAttempts.flatMap(({ attempt }) => {
-    if (attempt.finalTranscript === false || !attempt.evaluated) return []
+    if (attempt.finalTranscript === false || attempt.incompleteSentence || !attempt.evaluated) return []
     return attempt.evaluated.edits.flatMap(edit => edit.kind !== 'match' && edit.expected ? [edit.expected] : [])
   }))
   const shownAttempts = focusOnly ? focusAttempts : rows
@@ -226,6 +227,7 @@ export function Report({ config, attempts, planned, endNotice, voices, reduced, 
         <header><h3>{number}. {attempt.item.text}</h3>{config.mode === 'shadowing' && <Button className="icon-button" aria-label={playing === `${attempt.item.id}-false` ? 'Stop reference' : 'Play reference'} disabled={!native} onClick={() => void playback(attempt)}><Volume2 size={19} aria-hidden /></Button>}</header>
         {attempt.recording && <Button className="secondary" onClick={() => void playback(attempt, true)}><Headphones size={17} aria-hidden />{playing === `${attempt.item.id}-true` ? 'Stop playback' : 'Play my attempt'}</Button>}
         {guided && attempt.finalTranscript === false ? <p className="supporting">Android returned a partial transcript. Word match is unscored.</p>
+        : guided && attempt.incompleteSentence ? <p className="supporting">Sentence unfinished. Word match is unscored.</p>
         : attempt.evaluated ? <>
           <p className="match-label">{attempt.evaluated.score}% word match</p>
           <div className="word-edits">
@@ -235,7 +237,7 @@ export function Report({ config, attempts, planned, endNotice, voices, reduced, 
           </div>
           <p className="supporting">− Missing · + Additional · → Recognised as{attempt.evaluated.edits.some(edit => edit.kind === 'tentative') && ' · Some words sounded alike or were ambiguous'}</p>
         </> : guided && <p className="supporting">{attempt.skipped ? 'Skipped · unevaluated' : 'No recognised words · unevaluated'}</p>}
-        {guided && attempt.speech && <details open={attempt.finalTranscript === false || undefined}><summary>Recognised wording</summary><p className="transcript">{attempt.speech}</p></details>}
+        {guided && attempt.speech && <details open={attempt.finalTranscript === false || attempt.incompleteSentence || undefined}><summary>Recognised wording</summary><p className="transcript">{attempt.speech}</p></details>}
         {config.mode !== 'shadowing' && <>
           {attempt.finalTranscript === false && <p className="supporting">Android returned a partial transcript.</p>}
           <p className="transcript">{attempt.speech || (attempt.skipped ? 'Skipped' : 'No transcript captured.')}</p>

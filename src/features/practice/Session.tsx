@@ -48,6 +48,7 @@ export function Session({ id, config, items: initialItems, settings, voices, par
   const [remaining, setRemaining] = useState(config.minutes * 60)
   const [wordCount, setWordCount] = useState(0)
   const [liveSpeech, setLiveSpeech] = useState('')
+  const [continuingSentence, setContinuingSentence] = useState(false)
   const [loadingNarration, setLoadingNarration] = useState(false)
   const [mediaPlaying, setMediaPlaying] = useState(false)
   const [hintOpen, setHintOpen] = useState(false)
@@ -112,6 +113,7 @@ export function Session({ id, config, items: initialItems, settings, voices, par
     operation.current++
     setLoadingNarration(false)
     setMediaPlaying(false)
+    setContinuingSentence(false)
     cancelDelay.current?.()
     cancelMeter.current?.()
     upload.current?.abort()
@@ -310,8 +312,14 @@ export function Session({ id, config, items: initialItems, settings, voices, par
     move('ready')
     if (continueAutomatically) void run(itemsRef.current[indexRef.current])
   }
+  const unfinishedShadow = (result: Attempt) => shadow && (result.finalTranscript === false || result.incompleteSentence)
+
   async function confirm(result: Attempt) {
     settleClock()
+    setContinuingSentence(false)
+    if (shadow && result.evaluated && !result.incompleteSentence && shouldContinueShadowing(result.item.text, result.speech)) {
+      result.incompleteSentence = true
+    }
     result.day ??= dayKey()
     const firstConfirmation = pendingRef.current !== result
     pendingRef.current = result
@@ -332,7 +340,8 @@ export function Session({ id, config, items: initialItems, settings, voices, par
       setCoachPop('')
     }
     move('review')
-    if (!config.auto && config.mode !== 'free') return
+    // Give the learner a deliberate choice after the bounded tail recovery expires.
+    if (unfinishedShadow(result) || (!config.auto && config.mode !== 'free')) return
     const token = operation.current
     // Comfortable human pace: let the green check, ding, and +1 register before advancing.
     await delay(shadow ? needsReview ? 1800 : 720 : 620)
@@ -591,6 +600,7 @@ export function Session({ id, config, items: initialItems, settings, voices, par
               shadowText = speech
               shadowSeconds = result.seconds
               shadowFinal = result.final
+              setContinuingSentence(true)
               continue
             }
             await confirm({ item: turn, speech, seconds: shadowSeconds + result.seconds,
@@ -697,8 +707,8 @@ export function Session({ id, config, items: initialItems, settings, voices, par
   const liveProgress = shadow && ['preparing', 'listening', 'processing', 'review'].includes(stage) && transcript
     ? sentenceProgress(item.text, transcript) : null
   const reviewNeedsAttention = stage === 'review' && !!pending &&
-    (pending.finalTranscript === false || (pending.evaluated?.score ?? 100) < 100)
-  const finalReview = stage === 'review' && pending?.finalTranscript !== false
+    (pending.finalTranscript === false || pending.incompleteSentence || (pending.evaluated?.score ?? 100) < 100)
+  const finalReview = stage === 'review' && pending?.finalTranscript !== false && !pending?.incompleteSentence
   const renderLiveText = () => {
     if (!showText) return 'Listen for the full sentence'
     if (!shadow) return item.text
@@ -733,6 +743,7 @@ export function Session({ id, config, items: initialItems, settings, voices, par
   const replayReference = () => { if (canReplay) void run(item, true) }
   const status = along && stage === 'playing' ? 'Speak along'
     : cloud && stage === 'listening' ? 'Transcribing with your coach'
+      : stage === 'listening' && continuingSentence ? 'Continue the sentence'
       : loadingNarration ? 'Loading the example'
         : stage === 'review' && reviewNeedsAttention ? 'Take another look'
           : stage === 'review' && coachPop ? coachPop : stageCopy[stage]
@@ -741,6 +752,7 @@ export function Session({ id, config, items: initialItems, settings, voices, par
   const note = error || (!native ? 'Open the Android app to practise aloud.'
     : along ? 'Headphones recommended' : cloud && stage === 'listening' ? 'Speak for at least 10 seconds, then finish.'
       : stage === 'review' && pending?.finalTranscript === false ? 'Android returned a partial transcript.'
+        : stage === 'review' && pending?.incompleteSentence ? 'Sentence unfinished. Word match is unscored.'
         : stage === 'review' && pending?.evaluated ? `${pending.evaluated.score}% transcript match`
           : stage === 'listening' && liveProgress ? `${liveProgress.matched} of ${liveProgress.total} words matched so far`
             : wordCount ? `${wordCount} recognised words` : speechNotice)
@@ -821,7 +833,7 @@ export function Session({ id, config, items: initialItems, settings, voices, par
         </div>
       </div>
       <div className="session-actions">
-        {stage === 'review' && config.auto && <Button className="secondary" onClick={pause}><Pause size={17} aria-hidden /> Pause before next</Button>}
+        {stage === 'review' && config.auto && pending && !unfinishedShadow(pending) && <Button className="secondary" onClick={pause}><Pause size={17} aria-hidden /> Pause before next</Button>}
         {(!shadow || cloud) && stage !== 'review' && <Button className="secondary"
           disabled={stage === 'processing' || (stage !== 'listening' && !wordCount)} onClick={finishPrompt}>Finish answer</Button>}
         {stage === 'review' && pending && !config.auto && <Button className="primary" onClick={() => advance(pending)}>{index + 1 >= items.length ? 'See report' : 'Next'} <ArrowRight size={17} aria-hidden /></Button>}
