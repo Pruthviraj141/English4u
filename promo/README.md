@@ -18,7 +18,7 @@ npm run cover
 bash scripts/package.sh
 ```
 
-`npm run frames` renders representative frames for inspection. If the bundled Chromium host is unreachable, an installed Chromium build can be supplied with `--browser-executable=/path/to/chromium`. The four deliverables appear under `out/`. The X copy is transcoded from the Reel.
+`npm run frames` renders representative frames for inspection. If the bundled Chromium host is unreachable, an installed Chromium build can be supplied with `--browser-executable=/path/to/chromium`. The four deliverables appear under `out/`. FFmpeg muxes the original voice track with the Reel and transcodes that master for X.
 
 ## Sources
 

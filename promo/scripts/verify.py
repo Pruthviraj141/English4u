@@ -21,8 +21,8 @@ for name, resolution in [("English4u-Instagram-Reel.mp4", (1080, 1920)), ("Engli
     assert (video["width"], video["height"]) == resolution, name
     assert video["pix_fmt"] == "yuv420p" and video["avg_frame_rate"] == "30/1", name
     assert int(video["nb_frames"]) == 900 and float(video["duration"]) == 30, name
-    assert abs(float(sound["duration"]) - 30) <= 0.024, name
-    assert abs(float(meta["format"]["duration"]) - 30) <= 0.024, name
+    assert float(sound["duration"]) == 30, name
+    assert float(meta["format"]["duration"]) == 30, name
     subprocess.run(["ffmpeg", "-v", "error", "-xerror", "-i", str(path), "-f", "null", "-"], check=True)
     print(f"{name} | {path.stat().st_size:,} bytes | {resolution[0]} × {resolution[1]} | 900 frames | audio {sound['duration']} s")
 
