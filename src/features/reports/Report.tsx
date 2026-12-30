@@ -1,9 +1,9 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { App as NativeApp } from '@capacitor/app'
 import { ArrowRight, Check, Headphones, Mic, RotateCcw, Volume2 } from 'lucide-react'
-import { m, useReducedMotion } from 'motion/react'
+import { useReducedMotion } from 'motion/react'
 import { Button, modeInfo } from '../../components/ui'
-import { ConfettiRain, FlyingSky, Illustration, ScoreRing, SparkBurst } from '../../components/Illustration'
+import { Illustration, ScoreRing, SparkBurst } from '../../components/Illustration'
 import type { SessionConfig, Settings } from '../../services/storage'
 import { timeLabel } from '../../services/storage'
 import type { Sentence, Prompt } from '../../data/content'
@@ -60,7 +60,6 @@ export function Report({ config, attempts, planned, endNotice, voices, reduced, 
   config: SessionConfig; attempts: Attempt[]; planned: number; voices: Voice[]; reduced: boolean; sound?: boolean; coach?: Settings['coach']; name: string; onDone: () => void; onAgain: () => void; onNew?: () => void
   onFocusPractice: (items: (Sentence | Prompt)[]) => void
 }) {
-  const reducedMotion = useReducedMotion()
   const [playing, setPlaying] = useState('')
   const activePlayback = useRef('')
   const [visibleAttempts, setVisibleAttempts] = useState(40)
@@ -93,6 +92,7 @@ export function Report({ config, attempts, planned, endNotice, voices, reduced, 
   const complete = hasSpeaking && (unlimited || completed.length >= planned)
   const levelComplete = !!journey && journey.completed === 10
   const levelReport = !!journey && !journey.challenge
+  const achieved = !!journey?.milestone || (levelReport ? levelComplete : complete && !unlimited)
   const celebration = journey?.milestone ? 'Chapter complete'
     : levelReport ? levelComplete ? 'Level complete' : hasSpeaking || journey.completed > 0 ? 'Progress saved' : 'Level paused'
     : complete ? 'Session complete' : hasSpeaking ? 'Practice saved' : 'Session ended'
@@ -143,18 +143,13 @@ export function Report({ config, attempts, planned, endNotice, voices, reduced, 
 
   return <div className="report">
     <section className="report-hero">
-      {hasSpeaking && !reduced && !reducedMotion && <>
-        <FlyingSky variant="home" />
-        <ConfettiRain count={16} />
-        <SparkBurst count={20} className="report-burst" />
-      </>}
-      {hasSpeaking ? <Illustration expression="celebrate" reveal float /> : <m.span className="report-mark" initial={reduced ? false : { scale: .8, opacity: .45 }} animate={{ scale: 1, opacity: 1 }}><Check size={33} aria-hidden /></m.span>}
-      {hasSpeaking && <m.span className="milestone-stamp"
-        initial={reduced ? false : { scale: 1.45, opacity: 0, rotate: -10 }}
-        animate={{ scale: 1, opacity: 1, rotate: -2 }}
-        transition={{ type: 'spring', stiffness: 420, damping: 22, delay: .14 }}>
-        {journey?.milestone ? 'Milestone' : complete ? 'Session Complete' : 'Great Practice'}
-      </m.span>}
+      {achieved && <SparkBurst count={6} className="report-burst" />}
+      {hasSpeaking
+        ? <Illustration expression={levelReport && !levelComplete ? 'encourage' : 'celebrate'} />
+        : <span className="report-mark"><Mic size={33} aria-hidden /></span>}
+      {achieved && <span className="milestone-stamp feedback-icon" aria-hidden>
+        <Check size={18} />
+      </span>}
       <p>{journey ? (journey.challenge ? `Level ${journey.level.number} · Speaking challenge` : `Fluency Journey · Level ${journey.level.number}`) : unlimited ? 'Unlimited practice' : modeInfo[config.mode].title}</p>
       <h1>{celebration}</h1>
       <p>{journey?.milestone ? `10 levels completed in ${chapterFor(journey.level).title}.`
@@ -166,14 +161,14 @@ export function Report({ config, attempts, planned, endNotice, voices, reduced, 
         <ScoreRing value={completed.length / Math.max(1, planned)} label={`${completed.length} of ${planned} completed`} color="var(--sky)" />
       ))}
     </section>
-    <m.section className="report-metrics" aria-label="Session metrics" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: reduced ? 0 : .12 }}>
+    <section className="report-metrics" aria-label="Session metrics">
       <div><small>{config.mode === 'shadowing' ? (journey ? 'Practised this session' : 'Sentences completed') : config.mode === 'interview' ? 'Questions answered' : 'Prompts completed'}</small>
         <strong><CountUp value={completed.length} reduced={reduced} /></strong></div>
       <div><small>{completed.some(attempt => attempt.recordingWindow || attempt.recorded) ? 'Recorded time' : 'Est. speaking time'}</small><strong>{seconds > 0 ? <CountUp value={seconds} display={timeLabel} reduced={reduced} /> : '—'}</strong></div>
       <div><small>Recognised words</small><strong>{recognisedWords ? <CountUp value={recognisedWords} reduced={reduced} /> : '—'}</strong></div>
       {score !== null && <div><small>Avg. word match</small><strong>{score}%</strong></div>}
       {wpm !== null && <div><small>Est. words/min</small><strong><CountUp value={wpm} reduced={reduced} /></strong></div>}
-    </m.section>
+    </section>
     {journey ? <>
       <div className="report-actions journey-report-actions">
         {levelComplete && journey.nextNumber && <Button className="primary" onClick={onNew}>Continue to level {journey.nextNumber}<ArrowRight size={17} aria-hidden /></Button>}

@@ -346,8 +346,8 @@
 
 :root[data-theme="dark"] .speaking-stage .microphone { color: #13221f; }
 
-.speaking-stage .playing .microphone { --mic-shadow: #95620d; background: #ffcc78; color: #352208; }
-.speaking-stage :is(.processing, .preparing, .countdown, .refilling) .microphone {
+.speaking-stage [data-control="playing"] .microphone { --mic-shadow: #95620d; background: #ffcc78; color: #352208; }
+.speaking-stage [data-control="working"] .microphone {
   --mic-shadow: var(--stage-border);
   background: var(--surface);
   color: var(--ink);
@@ -357,7 +357,7 @@
   background: var(--surface);
   color: var(--ink);
 }
-:root[data-theme="dark"] .speaking-stage :is(.processing, .preparing, .countdown, .refilling, .paused) .microphone { color: var(--ink); }
+:root[data-theme="dark"] .speaking-stage :is([data-control="working"], .paused) .microphone { color: var(--ink); }
 
 .speaking-stage .voice-wave {
   height: 17px;

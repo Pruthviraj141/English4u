@@ -142,7 +142,7 @@ export function Configure({ config, setConfig, voices, seen, cached, aiReady, bu
       <footer className="picker-start">
         {error && <p className="supporting" role="alert">{error}</p>}
         {!custom && eligible.length > 0 && <p className="supporting" role="status">{eligible.length} {revision ? 'revision' : 'new'} {mode === 'shadowing' ? 'sentences' : 'prompts'} available{!unlimited && ` · ${Math.min(count, eligible.length)} in this lesson`}</p>}
-        <Button className="primary full" disabled={busy || !canStart} onClick={onStart}>{busy ? 'Creating lesson…' : unlimited ? 'Start unlimited practice' : `Start ${modeInfo[mode].title.toLowerCase()}`} <span key={String(busy)} className="feedback-icon" aria-hidden>{busy ? <Loader size={18} /> : <ArrowRight size={18} />}</span></Button>
+        <Button className="primary full" disabled={busy || !canStart} onClick={onStart}>{busy ? 'Creating lesson…' : unlimited ? 'Start unlimited practice' : `Start ${modeInfo[mode].title.toLowerCase()}`} <span key={String(busy)} className="feedback-icon" data-working={busy || undefined} aria-hidden>{busy ? <Loader size={18} /> : <ArrowRight size={18} />}</span></Button>
       </footer>
     </div>
   </Sheet>

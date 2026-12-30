@@ -749,6 +749,10 @@ export function Session({ id, config, items: initialItems, settings, voices, par
           : stage === 'review' && coachPop ? coachPop : stageCopy[stage]
   const micAction = stage === 'paused' ? 'Resume practice' : busy ? 'Pause practice' : stage === 'review' ? 'Next item' : 'Start practice'
   const micCaption = stage === 'paused' ? 'Resume' : busy ? 'Pause' : stage === 'review' ? 'Next' : 'Start'
+  const controlVisual = stage === 'review' ? reviewGood ? 'complete' : 'next'
+    : stage === 'listening' ? 'listening'
+      : mediaPlaying ? 'playing'
+        : busy ? 'working' : 'ready'
   const note = error || (!native ? 'Open the Android app to practise aloud.'
     : along ? 'Headphones recommended' : cloud && stage === 'listening' ? 'Speak for at least 10 seconds, then finish.'
       : stage === 'review' && pending?.finalTranscript === false ? 'Android returned a partial transcript.'
@@ -799,7 +803,7 @@ export function Session({ id, config, items: initialItems, settings, voices, par
         </div>
         {shadow && showText && (isJourney || phrases.length > 1) && <Button className="text-button journey-phrase-toggle"
           aria-controls="practice-sentence" aria-pressed={phraseGuides} onClick={() => setPhraseGuides(value => !value)}>Phrase pauses</Button>}
-        <div className={`audio-controls ${stage}`} ref={controlsRef}>
+        <div className={`audio-controls ${stage}`} data-control={controlVisual} ref={controlsRef}>
           <div className="stage-controls">
             {shadow && !along && config.replay !== false && <Button className="stage-side-action" disabled={!canReplay} onClick={replayReference}>
               <Volume2 size={20} aria-hidden /> Replay
@@ -808,7 +812,7 @@ export function Session({ id, config, items: initialItems, settings, voices, par
               <div className="audio-orbit">
                 <span className="orbit-ring" aria-hidden />
                 <span className="orbit-level" ref={level} aria-hidden />
-                {reviewGood && <SparkBurst count={8} />}
+                {reviewGood && <SparkBurst count={4} />}
                 <m.button type="button" className="microphone" aria-label={micAction}
                   whileTap={{ scale: .95 }} transition={spring} onClick={() => {
                     if (stage === 'paused') resume()
@@ -816,9 +820,13 @@ export function Session({ id, config, items: initialItems, settings, voices, par
                     else if (stage === 'review' && pending) advance(pending)
                     else void run(item)
                   }}>
-                  {stage === 'review' ? reviewGood ? <Check size={30} aria-hidden /> : <ArrowRight size={29} aria-hidden /> :
-                    stage === 'playing' ? <AudioLines size={30} aria-hidden /> : stage === 'listening' ? <Mic size={30} aria-hidden /> :
-                      busy ? <Loader size={26} aria-hidden /> : <Play size={26} fill="currentColor" aria-hidden />}
+                  <span key={controlVisual} className="feedback-icon" data-working={controlVisual === 'working' || undefined} aria-hidden>
+                    {controlVisual === 'complete' ? <Check size={30} /> :
+                      controlVisual === 'next' ? <ArrowRight size={29} /> :
+                        controlVisual === 'playing' ? <AudioLines size={30} /> :
+                          controlVisual === 'listening' ? <Mic size={30} /> :
+                            controlVisual === 'working' ? <Loader size={26} /> : <Play size={26} fill="currentColor" />}
+                  </span>
                 </m.button>
               </div>
               <span aria-hidden>{micCaption}</span>
