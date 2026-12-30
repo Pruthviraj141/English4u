@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { App as NativeApp } from '@capacitor/app'
 import { ArrowRight, Check, Headphones, Mic, RotateCcw, Volume2 } from 'lucide-react'
 import { m, useReducedMotion } from 'motion/react'
 import { Button, modeInfo } from '../../components/ui'
@@ -106,9 +107,15 @@ export function Report({ config, attempts, planned, endNotice, voices, reduced, 
       player?.pause()
       void stopVoice()
     }
-    const onHidden = () => { if (document.hidden) { stopPlayback(); setPlaying('') } }
+    const suspend = () => { stopPlayback(); setPlaying('') }
+    const onHidden = () => { if (document.hidden) suspend() }
+    const listener = native ? NativeApp.addListener('appStateChange', ({ isActive }) => { if (!isActive) suspend() }) : undefined
     document.addEventListener('visibilitychange', onHidden)
-    return () => { document.removeEventListener('visibilitychange', onHidden); stopPlayback() }
+    return () => {
+      document.removeEventListener('visibilitychange', onHidden)
+      void listener?.then(handle => handle.remove()).catch(() => {})
+      stopPlayback()
+    }
   }, [])
   async function playback(attempt: Attempt, recording = false) {
     const id = ++playbackId.current

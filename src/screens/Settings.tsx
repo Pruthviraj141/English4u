@@ -1,10 +1,11 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { App as NativeApp } from '@capacitor/app'
 import { Check, Headphones, Mic, Play, SlidersHorizontal, Sparkles, Trash2, UserRound } from 'lucide-react'
 import { Button, Heading, Sheet } from '../components/ui'
 import { developerCredit } from '../components/Welcome'
 import { topics } from '../data/content'
 import { voiceTimingSnapshot } from '../lib/voice-timing'
-import { getAvailableStudioVoices, native, say, selectedVoice, stopVoice, voicePreviewText, type StudioVoice, type Voice } from '../services/audio'
+import { getAvailableStudioVoices, NarrationInterrupted, native, say, selectedVoice, stopVoice, voicePreviewText, type StudioVoice, type Voice } from '../services/audio'
 import { speechStatus } from '../services/speech'
 import type { Settings as Preferences } from '../services/storage'
 
@@ -50,14 +51,16 @@ export function Settings({ settings, onChange, onClear, voices, onBackDialog }: 
   }, [confirm, onBackDialog])
   useEffect(() => {
     const suspend = () => {
-      if (!document.hidden) return
       previewId.current++
       setPreview(false)
       void stopVoice()
     }
-    document.addEventListener('visibilitychange', suspend)
+    const onHidden = () => { if (document.hidden) suspend() }
+    const listener = native ? NativeApp.addListener('appStateChange', ({ isActive }) => { if (!isActive) suspend() }) : undefined
+    document.addEventListener('visibilitychange', onHidden)
     return () => {
-      document.removeEventListener('visibilitychange', suspend)
+      document.removeEventListener('visibilitychange', onHidden)
+      void listener?.then(handle => handle.remove()).catch(() => {})
       previewId.current++
       void stopVoice()
     }
@@ -81,7 +84,11 @@ export function Settings({ settings, onChange, onClear, voices, onBackDialog }: 
     if (preview) { setPreview(false); await stopVoice().catch(() => {}); return }
     setPreview(true)
     try { await say(voicePreviewText, voices, selectedVoice(settings.voice, voices, availableVoices), settings.rate, { accent: settings.accent, preview: true }) }
-    catch (error) { if (id === previewId.current && error instanceof Error) setMessage(error.message) }
+    catch (error) {
+      if (id === previewId.current && error instanceof Error) {
+        setMessage(error instanceof NarrationInterrupted ? 'Preview was interrupted. Tap Preview voice to try again.' : error.message)
+      }
+    }
     finally { if (id === previewId.current) setPreview(false) }
   }
   return <>

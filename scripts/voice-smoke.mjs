@@ -50,6 +50,11 @@ function androidFixture({ available, offline, granted, voicesReady }) {
     state('stopped', turnId, { reason: 'results' })
     if (current?.turnId === turnId) current = undefined
   }
+  function finishPartial(text, turnId = current?.turnId) {
+    transcript(text, false, turnId)
+    state('stopped', turnId, { reason: 'userStop' })
+    if (current?.turnId === turnId) current = undefined
+  }
   function close(turnId = current?.turnId) {
     if (!current || current.turnId !== turnId) return
     mark('close', { turnId })
@@ -58,9 +63,13 @@ function androidFixture({ available, offline, granted, voicesReady }) {
   }
 
   const NativeAudio = window.Audio
+  let playingClip
   window.Audio = function (source) {
     const audio = source === undefined ? new NativeAudio() : new NativeAudio(source)
-    audio.addEventListener('playing', event => mark('playing', { at: event.timeStamp }), { once: true })
+    audio.addEventListener('playing', event => {
+      playingClip = audio
+      mark('playing', { at: event.timeStamp })
+    }, { once: true })
     audio.addEventListener('ended', event => mark('ended', { at: event.timeStamp }), { once: true })
     return audio
   }
@@ -157,8 +166,10 @@ function androidFixture({ available, offline, granted, voicesReady }) {
     },
   }
   window.voiceFixture = {
-    events, finish, transcript,
+    events, finish, finishPartial, transcript,
     get turnId() { return current?.turnId },
+    get playingAudio() { return !!playingClip && !playingClip.paused && !playingClip.ended },
+    back() { emit('App', 'backButton', { canGoBack: false }) },
     meter: level => emit('BufferedSpeech', 'audioLevel', { level, turnId: current?.turnId }),
     background() {
       active = false
@@ -309,12 +320,31 @@ try {
     await expect(stage).toHaveAttribute('data-pose', 'listening')
     await page.evaluate(sentence => window.voiceFixture.finish(sentence), sentence)
     await expect(stage).toHaveAttribute('data-pose', 'success')
-    if (!reduced) await shot(page, '360-travel-success')
+    if (!reduced) {
+      await shot(page, '360-travel-success')
+      await page.getByRole('button', { name: 'Next item', exact: true }).click()
+      await page.getByRole('button', { name: 'Start practice', exact: true }).click()
+      await expect(stage).toHaveAttribute('data-pose', 'listening')
+      const opening = (await stage.locator('h1').textContent()).split(' ').slice(0, 3).join(' ')
+      await page.evaluate(opening => window.voiceFixture.finishPartial(opening), opening)
+      await expect(stage.getByText('Android returned a partial transcript.', { exact: true })).toBeVisible()
+      await expect(stage.locator('.heard-different')).toHaveCount(0)
+    }
     await page.getByRole('button', { name: 'Leave practice' }).click()
     await page.getByRole('dialog').getByRole('button', { name: 'Finish session' }).click()
     await expect(page.getByRole('heading', { name: 'Practice saved' })).toBeVisible()
     await expect(page.getByText('100% word match', { exact: true })).toBeVisible()
     await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('CapacitorStorage.progress'))?.[0]?.score)).toBe(100)
+    if (!reduced) {
+      await page.getByRole('button', { name: 'Focus on 1 sentence', exact: true }).click()
+      const card = page.locator('.review-card')
+      await expect(card).toHaveCount(1)
+      await expect(card.getByText(/Word match is unscored/)).toBeVisible()
+      await expect(card.locator('.transcript')).toBeVisible()
+      await expect(card.locator('.match-label, .word-edits')).toHaveCount(0)
+      await expect(page.getByRole('button', { name: 'Practise this sentence', exact: true })).toBeEnabled()
+      await shot(page, '360-partial-transcript-review')
+    }
     await page.close()
   }
   console.log('Synthetic media ended → mocked Android gate and capture (ms):', JSON.stringify(samples))
@@ -349,6 +379,11 @@ try {
       if (variant.dark) {
         await shot(page, '390-work-input-paused')
         const reference = await stage.locator('h1').textContent()
+        await page.evaluate(() => window.voiceFixture.back())
+        await expect(page.getByRole('dialog', { name: 'Leave this practice?' })).toBeVisible()
+        await page.evaluate(() => window.voiceFixture.back())
+        await expect(page.getByRole('dialog', { name: 'Leave this practice?' })).toHaveCount(0)
+        await expect(page.getByRole('button', { name: 'Resume practice', exact: true })).toBeVisible()
         await page.getByRole('button', { name: 'Leave practice' }).click()
         await page.getByRole('dialog').getByRole('button', { name: 'Continue later' }).click()
         await page.getByRole('button', { name: 'Continue practice', exact: true }).click()
@@ -409,7 +444,11 @@ try {
   await expect(journey.locator('.review-card h3')).toHaveText(`2. ${second}`)
   await journey.getByRole('button', { name: 'Play reference' }).click()
   await expect(journey.getByRole('button', { name: 'Stop reference' })).toBeVisible()
-  await journey.getByRole('button', { name: 'Stop reference' }).click()
+  await expect.poll(() => journey.evaluate(() => window.voiceFixture.playingAudio)).toBe(true)
+  await journey.evaluate(() => window.voiceFixture.background())
+  await expect(journey.getByRole('button', { name: 'Play reference' })).toBeEnabled()
+  await journey.evaluate(() => window.voiceFixture.foreground())
+  expect(await journey.evaluate(() => window.voiceFixture.playingAudio)).toBe(false)
   await journey.getByRole('button', { name: 'Show all sentences' }).click()
   await expect(journey.locator('.review-card')).toHaveCount(2)
   await shot(journey, '360-journey-progress-saved')
@@ -457,7 +496,11 @@ try {
   await voicePage.getByRole('button', { name: 'Preview voice', exact: true }).click()
   await expect.poll(() => voicePage.evaluate(() => window.voiceFixture.events.find(item => item.event === 'deviceVoice')?.voiceId))
     .toBe('fixture-india-offline')
-  await voicePage.getByRole('button', { name: 'Stop preview', exact: true }).click()
+  await expect.poll(() => voicePage.evaluate(() => window.voiceFixture.playingAudio)).toBe(true)
+  await voicePage.evaluate(() => window.voiceFixture.background())
+  await expect(voicePage.getByRole('button', { name: 'Preview voice', exact: true })).toBeEnabled()
+  await voicePage.evaluate(() => window.voiceFixture.foreground())
+  expect(await voicePage.evaluate(() => window.voiceFixture.playingAudio)).toBe(false)
   await voicePicker.selectOption('kokoro:gb')
   await voicePage.getByRole('button', { name: 'Preview voice', exact: true }).click()
   await expect(voicePage.getByRole('button', { name: 'Preview voice', exact: true })).toBeEnabled()
