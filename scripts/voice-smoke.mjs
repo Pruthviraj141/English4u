@@ -412,6 +412,11 @@ try {
     const page = await launch({ width: 360, dark: index % 2 === 1, reduced: index % 2 === 0 })
     await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', { name: 'Practice', exact: true }).click()
     await page.locator('.practice-shadowing + .journey-promo').click()
+    if (level.number > 10) {
+      const chapter = curriculum.chapters.find(chapter => chapter.levels.some(entry => entry.number === level.number))
+      await page.getByRole('button', { name: 'Chapters', exact: true }).click()
+      await page.getByRole('dialog', { name: 'Jump to a chapter' }).getByRole('button').filter({ hasText: chapter.title }).click()
+    }
     await page.getByRole('button', { name: new RegExp('^Level ' + level.number + ',') }).click()
     await page.getByRole('dialog').getByRole('button', { name: 'Start level' }).click()
     const stage = page.locator('.speaking-stage')
