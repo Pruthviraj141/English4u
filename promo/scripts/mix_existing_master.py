@@ -194,7 +194,7 @@ def main() -> None:
         raise RuntimeError("Output video properties changed")
     audio_duration = float(mixed_audio.get("duration", DURATION))
     if mixed_audio["codec_name"] != "aac" or abs(audio_duration - DURATION) > 0.025:
-        raise RuntimeError("Output audio is not AAC / exactly 30 seconds")
+        raise RuntimeError(f"Output audio is {mixed_audio['codec_name']} / {audio_duration:.6f} seconds")
     if abs(float(mixed["format"]["duration"]) - DURATION) > 0.001:
         raise RuntimeError("Output container is not exactly 30 seconds")
 
