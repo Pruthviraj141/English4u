@@ -35,8 +35,8 @@ export function endpointSilenceMs(hasTarget: boolean, spokenWordCount: number, c
 // Native engines can stop mid-sentence even when a longer pause was requested.
 export function shouldContinueShadowing(target: string, transcript: string) {
   const progress = sentenceProgress(target, transcript)
-  const lastMatch = progress.states.lastIndexOf('exact')
-  return progress.matched >= 2 && progress.ratio >= .2 && progress.total - lastMatch > 2
+  // A substitution at the end is evidence to review, not an absent tail.
+  return progress.matched >= 2 && progress.ratio >= .2 && progress.lastTarget < progress.total - 1
 }
 
 export function joinSpeechTurns(first: string, next: string) {

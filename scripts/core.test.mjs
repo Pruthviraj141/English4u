@@ -151,6 +151,8 @@ test('sentence-aware speech endpointing prevents premature mid-sentence cutoff',
   assert.equal(isSentenceLikelyComplete(target, 'I really enjoy walking in the park after work every'), false)
   assert.equal(isSentenceLikelyComplete('The report is on the desk near my other desk.', 'The report is on the desk'), false)
   assert.equal(shouldContinueShadowing(target, 'I really enjoy walking in the park'), true)
+  assert.equal(shouldContinueShadowing(target, 'I really enjoy walking in the park after work every'), true)
+  assert.equal(shouldContinueShadowing(target, 'I really enjoy walking in the park after work every morning'), false)
   assert.equal(shouldContinueShadowing(target, 'I really enjoy walking in the park after work every evening'), false)
   assert.equal(joinSpeechTurns('I will send', 'the file after lunch.'), 'I will send the file after lunch.')
   assert.equal(joinSpeechTurns('I will send', 'I will send the file shortly.'), 'I will send I will send the file shortly.')
