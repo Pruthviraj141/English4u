@@ -250,7 +250,12 @@ try {
     const page = await launch({ width: 360, reduced })
     const stage = await startDaily(page, 'Travel', true)
     await expect(stage.locator('.vocabulary-object').first()).toBeVisible()
-    expect(await stage.locator('.vocabulary-object span').evaluateAll(labels => labels.every(label => {
+    const cueBounds = await stage.locator('.vocabulary-objects').boundingBox()
+    const sentenceBounds = await stage.locator('.sentence-card').boundingBox()
+    expect(cueBounds.y + cueBounds.height).toBeLessThanOrEqual(sentenceBounds.y)
+    const cueLabels = stage.locator('.vocabulary-object span')
+    await expect(cueLabels.first()).toBeVisible()
+    expect(await cueLabels.evaluateAll(labels => labels.every(label => {
       if (/\s/.test(label.textContent.trim())) return true
       const word = document.createRange()
       word.selectNodeContents(label)

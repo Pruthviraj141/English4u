@@ -464,7 +464,7 @@
   line-height: 1.15;
   text-align: center;
 }
-.vocabulary-object svg { width: 29px; color: #293c3d; }
+.vocabulary-object svg { width: 29px; height: 27px; flex: none; color: #293c3d; }
 .vocabulary-object span { overflow-wrap: anywhere; }
 .vocabulary-object:disabled { opacity: 1; }
 .vocabulary-object[data-observed="true"] { border-bottom-color: var(--stage-mic); }
