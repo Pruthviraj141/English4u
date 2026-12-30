@@ -138,7 +138,7 @@ export const SpeakingScene = memo(function SpeakingScene({ topic, text, pose, me
     </div>
     <svg viewBox="0 0 340 146" className="scene-prop" aria-hidden focusable="false"
       stroke="var(--scene-ink)" strokeWidth="2.6" strokeLinejoin="round" strokeLinecap="round">
-      <SceneProp scene={scene} focal={composition.contextual ? composition.objects[0]?.kind : undefined} />
+      <SceneProp scene={scene} focal={composition.focal} />
     </svg>
     <div className="vocabulary-objects" aria-label="Sentence picture cues">
       {composition.objects.map((object, index) => <button key={object.kind} type="button"

@@ -59,10 +59,10 @@ export function composeScene(text: string, topic: string) {
       return true
     })
     return matched.length ? [{ kind: entry.kind, terms: [...new Set(matched)], cue: entry.cue, scene: entry.scene,
-      position: tokens.findIndex(token => entry.terms.includes(token)) }] : []
+      position: tokens.findIndex(token => token === matched[0]) }] : []
   }).sort((a, b) => a.position - b.position).slice(0, 3)
   const negated = /\b(no|not|never|without|cannot|can't|don't|doesn't|didn't|isn't|wasn't|weren't|won't)\b/i.test(text)
-  const genericKinds = ['clock', 'calendar', 'idea', 'people']
+  const genericKinds: ObjectKind[] = ['clock', 'calendar', 'idea', 'people']
   const specific = objects.find(object => !genericKinds.includes(object.kind)) ?? objects[0]
   const scene = specific?.scene ?? objects[0]?.scene ?? (Object.hasOwn(topicScenes, topic) ? topicScenes[topic] : 'conversation')
   const contextual = objects.length > 0
@@ -71,7 +71,7 @@ export function composeScene(text: string, topic: string) {
     const entry = sceneObjects.find(item => item.kind === kind)!
     objects.push({ kind, terms: [], cue: entry.cue, scene, position: -1 })
   }
-  return { scene, objects, contextual, motionAllowed: !negated }
+  return { scene, objects, contextual, focal: specific?.kind, motionAllowed: !negated }
 }
 
 export function sceneTermObserved(terms: readonly string[], transcript: string) {
