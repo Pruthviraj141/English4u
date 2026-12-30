@@ -450,19 +450,21 @@
   width: 100%;
 }
 .vocabulary-object {
-  display: grid;
-  grid-template-columns: 35px minmax(0, 1fr);
+  display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 3px;
+  justify-content: center;
   max-width: 31%;
+  min-width: 44px;
   min-height: 48px;
-  padding: 3px;
+  padding: 2px 4px;
   color: var(--ink);
   border-bottom: 2px solid transparent;
   font-size: .68rem;
-  text-align: left;
+  line-height: 1.15;
+  text-align: center;
 }
-.vocabulary-object svg { width: 35px; color: #293c3d; }
+.vocabulary-object svg { width: 29px; color: #293c3d; }
 .vocabulary-object span { overflow-wrap: anywhere; }
 .vocabulary-object:disabled { opacity: 1; }
 .vocabulary-object[data-observed="true"] { border-bottom-color: var(--stage-mic); }

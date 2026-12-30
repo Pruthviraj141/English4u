@@ -233,6 +233,12 @@ try {
     const page = await launch({ width: 360, reduced })
     const stage = await startDaily(page, 'Travel', true)
     await expect(stage.locator('.vocabulary-object').first()).toBeVisible()
+    expect(await stage.locator('.vocabulary-object span').evaluateAll(labels => labels.every(label => {
+      if (/\s/.test(label.textContent.trim())) return true
+      const word = document.createRange()
+      word.selectNodeContents(label)
+      return word.getClientRects().length === 1
+    }))).toBe(true)
     await expect(stage).toHaveAttribute('data-pose', 'narrating')
     await expect(stage.locator('.mascot-narrate')).toBeVisible()
     if (!reduced) await shot(page, '360-travel-narrating')
