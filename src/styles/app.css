@@ -1409,6 +1409,17 @@ main {
   flex: 1;
 }
 
+.focus-review {
+  display: grid;
+  gap: .4rem;
+}
+
+.focus-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .7rem;
+}
+
 .review-card {
   display: grid;
   gap: 9px;

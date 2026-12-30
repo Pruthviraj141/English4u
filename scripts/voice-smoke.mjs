@@ -342,6 +342,7 @@ try {
       await expect(card.getByText(/Word match is unscored/)).toBeVisible()
       await expect(card.locator('.transcript')).toBeVisible()
       await expect(card.locator('.match-label, .word-edits')).toHaveCount(0)
+      await expect(page.getByRole('region', { name: 'Session metrics' }).getByText('100%', { exact: true })).toBeVisible()
       await expect(page.getByRole('button', { name: 'Practise this sentence', exact: true })).toBeEnabled()
       await shot(page, '360-partial-transcript-review')
     }

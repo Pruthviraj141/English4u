@@ -170,7 +170,7 @@ export function Report({ config, attempts, planned, endNotice, voices, reduced, 
         <strong><CountUp value={completed.length} reduced={reduced} /></strong></div>
       <div><small>{completed.some(attempt => attempt.recordingWindow || attempt.recorded) ? 'Recorded time' : 'Est. speaking time'}</small><strong>{seconds > 0 ? <CountUp value={seconds} display={timeLabel} reduced={reduced} /> : '—'}</strong></div>
       <div><small>Recognised words</small><strong>{recognisedWords ? <CountUp value={recognisedWords} reduced={reduced} /> : '—'}</strong></div>
-      {score !== null && <div><small>Avg. word match</small><strong><CountUp value={score} display={value => `${value}%`} reduced={reduced} /></strong></div>}
+      {score !== null && <div><small>Avg. word match</small><strong>{score}%</strong></div>}
       {wpm !== null && <div><small>Est. words/min</small><strong><CountUp value={wpm} reduced={reduced} /></strong></div>}
     </m.section>
     {journey ? <>
@@ -206,18 +206,20 @@ export function Report({ config, attempts, planned, endNotice, voices, reduced, 
         <p className="supporting">Tap a sentence’s speaker to hear its full example, then say it again at your own pace.</p>
         {focusWords.size > 0 && <div className="chips">{[...focusWords].slice(0, 16)
           .map(word => <span className="word tentative" key={word}>{word}</span>)}</div>}
-        <Button className="primary" onClick={() => onFocusPractice(retryItems)}>Practise {retryItems.length === 1 ? 'this sentence' : `${retryItems.length} sentences`}</Button>
-        <Button className="secondary" aria-pressed={focusOnly} onClick={() => {
-          playbackId.current++
-          activePlayback.current = ''
-          setPlaying('')
-          media.current?.pause()
-          void stopVoice()
-          setFocusOnly(value => !value)
-          setVisibleAttempts(40)
-        }}>
-          {focusOnly ? 'Show all sentences' : `Focus on ${focusAttempts.length} ${focusAttempts.length === 1 ? 'sentence' : 'sentences'}`}
-        </Button>
+        <div className="focus-actions">
+          <Button className="primary" onClick={() => onFocusPractice(retryItems)}>Practise {retryItems.length === 1 ? 'this sentence' : `${retryItems.length} sentences`}</Button>
+          <Button className="secondary" aria-pressed={focusOnly} onClick={() => {
+            playbackId.current++
+            activePlayback.current = ''
+            setPlaying('')
+            media.current?.pause()
+            void stopVoice()
+            setFocusOnly(value => !value)
+            setVisibleAttempts(40)
+          }}>
+            {focusOnly ? 'Show all sentences' : `Focus on ${focusAttempts.length} ${focusAttempts.length === 1 ? 'sentence' : 'sentences'}`}
+          </Button>
+        </div>
       </div>}
       {!attempts.length && <p className="supporting">No attempts were captured.</p>}
       {(unlimited ? shownAttempts.slice(0, visibleAttempts) : shownAttempts).map(({ attempt, number }) => <article className="card review-card" key={attempt.item.id}>
