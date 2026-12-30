@@ -6,7 +6,23 @@ export function VocabularyObject({ kind }: { kind: ObjectKind }) {
     {kind === 'train' ? <g className="object-train"><rect x="12" y="14" width="55" height="39" rx="10" fill="#9edbd4"/><path d="M12 38h55M24 19v13m16-13v13m15-13v13M8 63h64"/><circle cx="24" cy="55" r="6" fill="#f6cf79"/><circle cx="55" cy="55" r="6" fill="#f6cf79"/></g>
     : kind === 'plane' ? <g className="object-plane"><path d="m8 32 62-20-22 48-13-19-14 12-1-17z" fill="#b5e6f4"/><path d="m20 36 50-24-35 29"/></g>
     : kind === 'cat' ? <g className="object-cat"><path d="M21 29 22 8l17 13 19-13 2 23c12 19 0 31-20 31S9 48 21 29Z" fill="#ffc28e"/><path d="m30 36 2 1m17 0 2-1m-17 9 6 3 5-3m-5 3v5M18 44l-9-2m10 10-9 2m51-10 10-2m-10 10 10 2"/></g>
-    : kind === 'dog' ? <g><path className="object-tail" d="M57 56q19-3 12-18" stroke="#cf8e64" strokeWidth="7"/><path d="M22 24Q9 15 11 42l12 6m34-24q15-9 12 18l-12 6" fill="#ce986f"/><rect x="21" y="18" width="39" height="42" rx="17" fill="#f6c68c"/><path d="M31 34v3m18-3v3m-14 8 6 3 5-3m-5 3v6"/></g>
+    : kind === 'dog' ? <g className="object-dog">
+      <path className="object-tail" d="M57 56q19-3 12-18" stroke="#cf8e64" strokeWidth="7"/>
+      <path d="M26 49h28v14H26Z" fill="#efbb7e"/>
+      <g className="dog-head">
+        <path className="dog-ear" d="M23 24Q7 12 11 42l12 6" fill="#ce986f"/>
+        <path d="M57 24q15-9 12 18l-12 6" fill="#ce986f"/>
+        <rect x="21" y="18" width="39" height="42" rx="17" fill="#f6c68c"/>
+        <ellipse cx="41" cy="47" rx="13" ry="10" fill="#ffe9c7" stroke="none"/>
+        <path className="dog-eyes" d="M31 34v3m18-3v3"/>
+        <path className="dog-happy" d="M28 36q3-5 6 0m12 0q3-5 6 0"/>
+        <path d="m37 43 4 3 4-3Z" fill="currentColor"/>
+        <path className="dog-smile" d="M41 46v5m-7-1q7 8 14 0"/>
+        <path className="dog-tongue" d="M38 54v3q3 5 6 0v-3" fill="#ec9696"/>
+        <path className="dog-brow" d="m27 28 8-2"/>
+      </g>
+      <path d="M27 62h10m9 0h10"/>
+    </g>
     : kind === 'bird' ? <g className="object-bird"><path d="M16 43c-7-26 34-31 39-9l14 3-12 9c-9 23-35 15-41-3Z" fill="#a3cbe7"/><path d="M30 39q-14-18-21-7 8 15 22 19" fill="#e4d8f5" className="object-wing"/><circle cx="48" cy="32" r="2" fill="currentColor"/><path d="m34 59-3 6m11-6 3 6"/></g>
     : kind === 'clock' ? <><circle cx="40" cy="35" r="25" fill="#ffdf95"/><circle cx="40" cy="35" r="20" fill="#fff8df"/><path className="object-clock-hand" d="M40 19v16l12 6"/><path d="m23 59-4 7m38-7 4 7"/></>
     : kind === 'book' ? <g className="object-book"><path d="M9 20q16-9 31 0 15-9 31 0v39q-17-6-31 1-15-7-31-1Z" fill="#fdf3db"/><path d="M40 20v40M18 30h13m-13 9h13m18-9h13m-13 9h13"/></g>

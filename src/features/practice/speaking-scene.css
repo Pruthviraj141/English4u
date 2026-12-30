@@ -516,3 +516,13 @@
 
 [data-pose="narrating"] .object-window { animation: scene-arrive .6s ease-out 1; }
 [data-pose="narrating"] .object-chair { animation: object-stretch 1.1s ease-in-out 1; }
+
+/* The sentence dog reacts to practice state; no timers or audio subscriptions. */
+.object-dog :is(.dog-happy, .dog-tongue, .dog-brow) { display: none; }
+[data-pose="listening"] .dog-ear { transform: rotate(12deg); transform-origin: 23px 24px; }
+[data-pose="listening"] .dog-eyes { stroke-width: 3.5; }
+[data-pose="success"] .object-dog .dog-eyes { display: none; }
+[data-pose="success"] .object-dog :is(.dog-happy, .dog-tongue) { display: initial; }
+[data-pose="success"] .object-dog .object-tail { transform-origin: 58px 54px; animation: object-wag .18s ease-in-out 6 alternate; }
+[data-pose="retry"] .object-dog .dog-brow { display: initial; }
+[data-pose="retry"] .dog-head { transform: rotate(-7deg); transform-origin: 41px 55px; }
