@@ -96,16 +96,72 @@ jobs:
         run: |
           apk=android/app/build/outputs/apk/debug/app-debug.apk
           tools="$ANDROID_HOME/build-tools/36.0.0"
-          "$tools/apksigner" verify --verbose "$apk"
-          "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/english4u-preview-badging.txt"
-          grep -F "package: name='com.pruthviraj.english4u.voicepreview'" "$RUNNER_TEMP/english4u-preview-badging.txt"
-          grep -F "application-label:'English4u Voice Preview'" "$RUNNER_TEMP/english4u-preview-badging.txt"
-          grep -F "uses-permission: name='android.permission.RECORD_AUDIO'" "$RUNNER_TEMP/english4u-preview-badging.txt"
+          unzip -tq "$apk"
+          "$tools/zipalign" -c -P 16 4 "$apk"
+          "$tools/apksigner" verify --min-sdk-version 24 --verbose --print-certs "$apk"
+          badging="$RUNNER_TEMP/english4u-preview-badging.txt"
+          "$tools/aapt2" dump badging "$apk" > "$badging"
+          grep -E "^(package:|sdkVersion:|targetSdkVersion:|launchable-activity:|native-code:)" "$badging"
+          grep -F "package: name='com.pruthviraj.english4u.voicepreview'" "$badging"
+          grep -F "sdkVersion:'24'" "$badging"
+          grep -F "targetSdkVersion:'36'" "$badging"
+          grep -F "application-label:'English4u Voice Preview'" "$badging"
+          grep -F "uses-permission: name='android.permission.RECORD_AUDIO'" "$badging"
+          "$tools/aapt2" dump resources "$apk" > /dev/null
+          if grep -E "^package:.* split=|^uses-split:" "$badging"; then
+            echo 'The preview must install as a single APK.' >&2
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/preview-apk"
+          cp "$apk" "$RUNNER_TEMP/preview-apk/English4u-Voice-Preview.apk"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: ${{ github.ref == 'refs/heads/overnight/english4u-voice-20261230' && 'English4u-Voice-Preview-APK' || 'English4u-Daily-Practice-APK' }}
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+      - name: Upload directly installable preview APK
+        if: github.ref == 'refs/heads/overnight/english4u-voice-20261230'
+        id: preview_apk
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          path: ${{ runner.temp }}/preview-apk/English4u-Voice-Preview.apk
+          archive: false
+          if-no-files-found: error
+      - name: Download raw preview APK for verification
+        if: github.ref == 'refs/heads/overnight/english4u-voice-20261230'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          artifact-ids: ${{ steps.preview_apk.outputs.artifact-id }}
+          path: ${{ runner.temp }}/downloaded-preview-apk
+          skip-decompress: true
+      - name: Download preview ZIP for verification
+        if: github.ref == 'refs/heads/overnight/english4u-voice-20261230'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: English4u-Voice-Preview-APK
+          path: ${{ runner.temp }}/downloaded-preview-zip
+          skip-decompress: true
+      - name: Verify the published preview downloads
+        if: github.ref == 'refs/heads/overnight/english4u-voice-20261230'
+        shell: bash
+        env:
+          APK_URL: ${{ steps.preview_apk.outputs.artifact-url }}
+        run: |
+          original="$RUNNER_TEMP/preview-apk/English4u-Voice-Preview.apk"
+          mapfile -t raw < <(find "$RUNNER_TEMP/downloaded-preview-apk" -type f)
+          mapfile -t wrapped < <(find "$RUNNER_TEMP/downloaded-preview-zip" -type f)
+          test "${#raw[@]}" = 1
+          test "${#wrapped[@]}" = 1
+          cmp "$original" "${raw[0]}"
+          unzip -tq "${wrapped[0]}"
+          test "$(unzip -Z1 "${wrapped[0]}")" = app-debug.apk
+          unzip -p "${wrapped[0]}" app-debug.apk | cmp "$original" -
+          sha256sum "$original"
+          size="$(stat -c %s "$original")"
+          digest="$(sha256sum "$original" | cut -d ' ' -f 1)"
+          printf 'APK size: %s bytes\nAPK SHA-256: %s\n' "$size" "$digest"
+          printf '[Download English4u Voice Preview APK](%s)\n\nSize: %s bytes\n\nSHA-256: `%s`\n' \
+            "$APK_URL" "$size" "$digest" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: English4u-web

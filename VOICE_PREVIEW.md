@@ -1,6 +1,8 @@
 # English4u Voice Preview
 
-Install `app-debug.apk` from the **English4u-Voice-Preview-APK** Actions artifact. Android shows it as **English4u Voice Preview**. Its package is `com.pruthviraj.english4u.voicepreview`, with its own local progress alongside your regular English4u install.
+Download **English4u-Voice-Preview.apk** from the Actions run and open that file in Android. If you use the **English4u-Voice-Preview-APK** ZIP instead, extract it first and open `app-debug.apk`. The Actions summary lists the APK size and SHA-256 checksum. Android shows it as **English4u Voice Preview**. Its package is `com.pruthviraj.english4u.voicepreview`, with its own local progress alongside your regular English4u install.
+
+The Actions preview uses the runner’s debug certificate. Android requires the same signer to update an existing installation, and runners can generate different debug certificates. If Android reports a conflict with an older Voice Preview, removing that preview before reinstalling clears its local preview progress. Your regular English4u has a separate package and can stay installed.
 
 ## Choose a narrator
 
