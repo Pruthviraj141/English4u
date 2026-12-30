@@ -409,13 +409,15 @@ try {
 
   const curriculum = JSON.parse(readFileSync(new URL('../src/data/journey.json', import.meta.url)))
   const levels = curriculum.chapters.flatMap(chapter => chapter.levels)
-  for (const [index, kind] of ['bus', 'shirt', 'sun', 'bed', 'family', 'dog', 'dog', 'train', 'plate', 'car', 'medicine', 'ticket'].entries()) {
+  // These gallery samples occur in Journey; plate coverage is asserted against its Daily Practice sentence in scene-catalog.test.
+  for (const [index, kind] of ['bus', 'shirt', 'sun', 'bed', 'family', 'dog', 'dog', 'train', 'car', 'medicine', 'ticket'].entries()) {
     const matches = item => {
       const { focal, objects } = composeScene(item.text, '')
       return focal === kind && (kind !== 'train' || objects[0].kind !== kind)
     }
     const level = levels.find(level => level.sentences.some(matches))
-    const target = level.sentences.find(matches)
+    const target = level?.sentences.find(matches)
+    if (!level || !target) throw new Error('No Journey sentence found for ' + kind)
     const reduced = index % 2 === 0
     const page = await launch({ width: 360, dark: index % 2 === 1, reduced })
     await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', { name: 'Practice', exact: true }).click()
