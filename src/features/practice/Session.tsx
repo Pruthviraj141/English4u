@@ -68,7 +68,7 @@ export function Session({ id, config, items: initialItems, settings, voices, par
   const promptFinal = useRef(true)
   const narratorDone = useRef(false)
   const countedDown = useRef(false)
-  const nativeTarget = useRef<SpeechResolution | null>(null)
+  const nativeTarget = useRef<{ locale: string; network: boolean; resolution: SpeechResolution } | null>(null)
   const [speechNotice, setSpeechNotice] = useState('')
   const recordingAllowed = useRef(false)
   const preflight = useRef<Promise<void> | null>(null)
@@ -345,19 +345,24 @@ export function Session({ id, config, items: initialItems, settings, voices, par
     const elapsed = turnClock.current === null ? 0 : (performance.now() - turnClock.current) / 1000
     return Math.max(0, remainingRef.current - elapsed)
   }
-  async function prepare(useCloud: boolean) {
-    if (useCloud || along ? recordingAllowed.current : nativeTarget.current !== null) return
-    if (!preflight.current) {
-      requestingPermission.current = true
-      preflight.current = (useCloud || along
-        ? prepareRecording().then(() => { recordingAllowed.current = true })
-        : prepareSpeech(settings.locale, settings.network).then(resolution => {
-          nativeTarget.current = resolution
-          setSpeechNotice(resolution.mode === 'system' ? 'Using Android system recognition'
-            : resolution.mode === 'offline-fallback' ? `Using the installed ${resolution.locale} offline pack` : '')
-        }))
-        .finally(() => { requestingPermission.current = false; preflight.current = null })
-    }
+  async function prepare(useCloud: boolean, valid: () => boolean) {
+    // A parked lesson can resume after the learner changes Android recognition settings.
+    // Wait for any permission prompt to finish before resolving the current choices.
+    while (preflight.current) await preflight.current.catch(() => {})
+    if (!valid()) return
+    const recordingOnly = useCloud || along
+    const { locale, network } = settings
+    const cached = nativeTarget.current
+    if (recordingOnly ? recordingAllowed.current : cached?.locale === locale && cached.network === network) return
+    requestingPermission.current = true
+    preflight.current = (recordingOnly
+      ? prepareRecording().then(() => { recordingAllowed.current = true })
+      : prepareSpeech(locale, network).then(resolution => {
+        nativeTarget.current = { locale, network, resolution }
+        setSpeechNotice(resolution.mode === 'system' ? 'Using Android system recognition'
+          : resolution.mode === 'offline-fallback' ? `Using the installed ${resolution.locale} offline pack` : '')
+      }))
+      .finally(() => { requestingPermission.current = false; preflight.current = null })
     await preflight.current
   }
   async function recordTurn(turn: LessonItem, useCloud: boolean, valid: () => boolean, playNarrator: () => Promise<void>) {
@@ -496,14 +501,14 @@ export function Session({ id, config, items: initialItems, settings, voices, par
       }
       let micError: unknown = null
       try {
-        await prepare(useCloud)
+        await prepare(useCloud, valid)
       } catch (failure) {
         micError = failure
       }
       if (!valid()) return
       if (document.hidden || !(await NativeApp.getState()).isActive) { if (valid()) pause(); return }
       if (!valid()) return
-      const target = nativeTarget.current
+      const target = nativeTarget.current?.resolution
       const warmingMic = !micError && !along && !useCloud && target?.offline
         ? (bufferedMic.current ??= openBufferedSpeech(target.locale))
         : null

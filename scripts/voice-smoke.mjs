@@ -634,6 +634,21 @@ try {
     await expect(stage).toHaveAttribute('data-pose', 'retry')
     await expect(page.getByText(missing.granted ? /could not verify an offline English speech pack/ : /Allow microphone access/)).toBeVisible()
     expect(await page.evaluate(() => window.voiceFixture.events.some(item => item.event === 'arm'))).toBe(false)
+    if (missing.granted) {
+      const nav = page.getByRole('navigation', { name: 'Main navigation' })
+      const recognition = page.getByRole('switch', { name: 'Allow system recognition' })
+      for (const allowSystem of [true, false]) {
+        await page.getByRole('button', { name: 'Leave practice' }).tap()
+        await page.getByRole('dialog').getByRole('button', { name: 'Continue later' }).tap()
+        await nav.getByRole('button', { name: 'Settings', exact: true }).tap()
+        await recognition.setChecked(allowSystem)
+        await nav.getByRole('button', { name: 'Home', exact: true }).tap()
+        await page.getByRole('button', { name: 'Continue practice', exact: true }).tap()
+        await expect(stage).toHaveAttribute('data-pose', allowSystem ? 'listening' : 'retry')
+      }
+      await expect(stage.getByText(/could not verify an offline English speech pack/)).toBeVisible()
+      expect(await page.evaluate(() => window.voiceFixture.events.filter(item => item.event === 'arm'))).toHaveLength(1)
+    }
     await page.close()
   }
 } finally {
