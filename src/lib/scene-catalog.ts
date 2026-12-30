@@ -49,17 +49,17 @@ const fallback: Record<Scene, ObjectKind> = {
 export function composeScene(text: string, topic: string) {
   const tokens = words(text)
   const objects = sceneObjects.flatMap(entry => {
-    const matched = tokens.filter((token, index) => {
-      if (!entry.terms.includes(token)) return false
-      if (token === 'bus' && ['busy', 'business'].includes(tokens[index + 1])) return false
-      if (token === 'train' && ['i', 'we', 'they', 'you', 'to', 'will', 'can', 'must'].includes(tokens[index - 1])) return false
-      if (token === 'park' && ['to', 'will', 'can', 'please'].includes(tokens[index - 1])) return false
-      if (token === 'windows' && ['microsoft', 'operating', 'system', 'update', 'updates', 'version', 'driver'].some(word => word === tokens[index - 1] || word === tokens[index + 1])) return false
-      if (token === 'window' && tokens[index + 1] === 'of' && ['opportunity', 'possibility'].includes(tokens[index + 2])) return false
-      return true
+    const matched = tokens.flatMap((token, index) => {
+      if (!entry.terms.includes(token)) return []
+      if (token === 'bus' && ['busy', 'business'].includes(tokens[index + 1])) return []
+      if (token === 'train' && ['i', 'we', 'they', 'you', 'to', 'will', 'can', 'must'].includes(tokens[index - 1])) return []
+      if (token === 'park' && ['to', 'will', 'can', 'please'].includes(tokens[index - 1])) return []
+      if (token === 'windows' && ['microsoft', 'operating', 'system', 'update', 'updates', 'version', 'driver'].some(word => word === tokens[index - 1] || word === tokens[index + 1])) return []
+      if (token === 'window' && tokens[index + 1] === 'of' && ['opportunity', 'possibility'].includes(tokens[index + 2])) return []
+      return [{ token, index }]
     })
-    return matched.length ? [{ kind: entry.kind, terms: [...new Set(matched)], cue: entry.cue, scene: entry.scene,
-      position: tokens.findIndex(token => token === matched[0]) }] : []
+    return matched.length ? [{ kind: entry.kind, terms: [...new Set(matched.map(item => item.token))], cue: entry.cue, scene: entry.scene,
+      position: matched[0].index }] : []
   }).sort((a, b) => a.position - b.position).slice(0, 3)
   const negated = /\b(no|not|never|without|cannot|can't|don't|doesn't|didn't|isn't|wasn't|weren't|won't)\b/i.test(text)
   const genericKinds: ObjectKind[] = ['clock', 'calendar', 'idea', 'people']

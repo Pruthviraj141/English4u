@@ -8,6 +8,8 @@ test('sentence objects follow actual wording before broad topic defaults', () =>
   assert.deepEqual(composeScene('The dog waits beside the train.', 'food').objects.map(item => item.kind), ['dog', 'train'])
   assert.equal(sceneTermObserved(['train'], 'I missed the training'), false)
   assert.equal(sceneTermObserved(['train'], 'I missed the train'), true)
+  const trainAfterVerb = composeScene('I train to the train station.', 'everyday')
+  assert.equal(trainAfterVerb.objects.find(object => object.kind === 'train')?.position, 4)
 })
 
 test('every bundled sentence and prompt receives bounded deterministic picture cues', t => {
