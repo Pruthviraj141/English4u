@@ -178,7 +178,7 @@ def main() -> None:
             raise RuntimeError(f"Ambient bed is {separation:.1f} dB relative to voice; expected -22 +/-3 dB")
         run([
             "ffmpeg", "-hide_banner", "-v", "error", "-y", "-i", str(master), "-i", str(bed), "-i", str(cues),
-            "-filter_complex", f"[1:a:0]volume={BED_GAIN}[bed];[0:a:0][bed][2:a:0]amix=inputs=3:duration=first:dropout_transition=0:normalize=0,atrim=end_sample=1440000,asetpts=PTS-STARTPTS[mix]",
+            "-filter_complex", f"[1:a:0]volume={BED_GAIN}[bed];[0:a:0][bed][2:a:0]amix=inputs=3:duration=longest:dropout_transition=0:normalize=0,apad=whole_dur=30,atrim=end_sample=1440000,asetpts=PTS-STARTPTS[mix]",
             "-map", "0:v:0", "-map", "[mix]", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
             "-t", "30", "-use_editlist", "1", "-movflags", "+faststart", str(target),
         ])
