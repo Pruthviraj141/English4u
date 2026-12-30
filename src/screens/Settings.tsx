@@ -25,6 +25,7 @@ export function Settings({ settings, onChange, onClear, voices, onBackDialog }: 
   onBackDialog: (handler: (() => void) | null) => void
 }) {
   const [status, setStatus] = useState<Awaited<ReturnType<typeof speechStatus>>>()
+  const [statusUnavailable, setStatusUnavailable] = useState(false)
   const [confirm, setConfirm] = useState(false)
   const [message, setMessage] = useState('')
   const [preview, setPreview] = useState(false)
@@ -40,7 +41,19 @@ export function Settings({ settings, onChange, onClear, voices, onBackDialog }: 
   }, [])
   useEffect(() => {
     let active = true
-    const refresh = () => { if (!document.hidden) void speechStatus(locale).then(result => { if (active) setStatus(result) }).catch(() => { if (active) setStatus(undefined) }) }
+    let request = 0
+    setStatus(undefined)
+    setStatusUnavailable(false)
+    const refresh = async () => {
+      if (document.hidden) return
+      const id = ++request
+      try {
+        const result = await speechStatus(locale)
+        if (active && id === request) { setStatus(result); setStatusUnavailable(false) }
+      } catch {
+        if (active && id === request) { setStatus(undefined); setStatusUnavailable(true) }
+      }
+    }
     refresh()
     document.addEventListener('visibilitychange', refresh)
     return () => { active = false; document.removeEventListener('visibilitychange', refresh) }
@@ -74,6 +87,9 @@ export function Settings({ settings, onChange, onClear, voices, onBackDialog }: 
   }
   const localeChoices = [...new Set([locale, ...(status?.languages.filter(language => /^en([-_]|$)/i.test(language)) ?? []).map(language => language.replace('_', '-')),
     ...Object.keys(englishNames)])]
+  const hasOfflineEnglish = status?.installedLanguages.some(language => /^en([-_]|$)/i.test(language))
+  const recognitionStatus = !native ? 'Android only' : statusUnavailable ? 'Couldn’t check' : !status ? 'Checking…'
+    : status.offline ? 'Available' : hasOfflineEnglish ? 'Another English pack is installed' : 'No English pack found'
   const renderToggle = (name: 'auto' | 'subtitles' | 'haptics' | 'sound' | 'reduced' | 'network', label: string, hint?: string) =>
     <label className="toggle-row"><span><strong>{label}</strong>{hint && <small>{hint}</small>}</span>
       <input type="checkbox" role="switch" checked={name === 'sound' ? settings.sound !== false : settings[name]} onChange={event => onChange({ [name]: event.target.checked })} />
@@ -123,11 +139,12 @@ export function Settings({ settings, onChange, onClear, voices, onBackDialog }: 
       <details><summary>Advanced practice defaults</summary>{renderToggle('auto', 'Advance automatically', 'Move to the next sentence or interview question after a successful attempt.')}</details>
     </section>
     <section className="card settings-section"><h2><Mic size={20} aria-hidden /> Microphone</h2>
-      <dl className="status-list"><div><dt>Permission</dt><dd>{status?.permission === 'prompt-with-rationale' ? 'Permission needed' : status?.permission === 'prompt' ? 'Ask on first use' : status?.permission ?? 'Checking…'}</dd></div>
-        <div><dt>Offline recognition</dt><dd>{!status ? 'Checking…' : status.offline ? 'Available' : native ? 'Unavailable for this language' : 'Android only'}</dd></div></dl>
+      <dl className="status-list"><div><dt>Permission</dt><dd>{status?.permission === 'prompt-with-rationale' ? 'Permission needed' : status?.permission === 'prompt' ? 'Ask on first use' : status?.permission ?? (statusUnavailable ? 'Couldn’t check' : 'Checking…')}</dd></div>
+        <div><dt>Offline recognition</dt><dd>{recognitionStatus}</dd></div></dl>
       <label className="field">Recognition language<select value={locale} onChange={event => onChange({ locale: event.target.value })}>
         {localeChoices.map(language => <option value={language} key={language}>{englishNames[language] ?? language}</option>)}
       </select></label>
+      {native && status && !hasOfflineEnglish && <p className="supporting">For offline practice, download an English recognition pack in your Android speech provider’s settings, then return here.</p>}
       {renderToggle('network', 'Allow system recognition', 'When offline recognition is unavailable, your Android speech provider may send audio over the network.')}
       {native && <details onToggle={event => { if (event.currentTarget.open) setVoiceTimings(voiceTimingSnapshot()) }}>
         <summary>Recent voice timings</summary>

@@ -826,7 +826,7 @@ export function Session({ id, config, items: initialItems, settings, voices, par
       <Button className="text-button full end-session" onClick={leave}>Finish session</Button>
     </>}
     {exit && <Sheet title="Leave this practice?" onClose={() => setExit(false)}>
-      <p className="sheet-note">Continue from Home while this app stays open, or finish with the attempts you’ve made. Leaving discards any temporary audio.</p>
+      <p className="sheet-note">Continue from Home while this app stays open, or finish to save your results. Practice recordings are available until you close the session.</p>
       <div className="dialog-actions"><Button className="secondary" onClick={() => {
         setExit(false)
         onPark()
