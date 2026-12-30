@@ -10,6 +10,7 @@ const DeviceNarrator = registerPlugin<{
   speak(options: { id: string; voiceId: string; text: string; rate: number }): Promise<void>
   stop(options: { id: string }): Promise<void>
   addListener(event: 'started', listener: (event: { id: string }) => void): Promise<PluginListenerHandle>
+  addListener(event: 'engineReady', listener: () => void): Promise<PluginListenerHandle>
 }>('DeviceNarrator')
 
 export const voicePreviewText = 'Can we look at the first example together after class?'
@@ -21,14 +22,24 @@ export async function getVoices(): Promise<Voice[]> {
   return result.voices
 }
 
+export const onDeviceVoicesReady = (refresh: () => void) => DeviceNarrator.addListener('engineReady', refresh)
+
+export class NarrationInterrupted extends Error {
+  constructor() { super('Narration was interrupted. Tap Resume to hear the example again.') }
+}
+
 let nativeStop = Promise.resolve()
 function narratorStopped() { return new Error('Narration stopped.') }
 
-async function speakNative(text: string, voice: Voice, rate: number, signal: AbortSignal, onPlayback?: () => void) {
+async function speakNative(text: string, voice: Voice, rate: number, signal: AbortSignal, { onPlayback, onMediaPlaying }: Narration) {
   const id = crypto.randomUUID()
   let settled = false
+  let started = false
   const listener = await DeviceNarrator.addListener('started', event => {
-    if (event.id === id && !settled && !signal.aborted) onPlayback?.()
+    if (event.id !== id || settled || signal.aborted) return
+    started = true
+    onMediaPlaying?.(true)
+    onPlayback?.()
   })
   let deadline: ReturnType<typeof setTimeout> | undefined
   let abort: (() => void) | undefined
@@ -44,8 +55,15 @@ async function speakNative(text: string, voice: Voice, rate: number, signal: Abo
       deadline = setTimeout(() => stop(new Error('Android narration did not finish.')), 45000)
     })
     await Promise.race([DeviceNarrator.speak({ id, voiceId: voice.voiceURI, text, rate }), interrupted])
+  } catch (failure) {
+    const code = failure && typeof failure === 'object' && 'code' in failure ? failure.code : undefined
+    if (code === 'NARRATION_INTERRUPTED' || (started && !signal.aborted)) {
+      throw new NarrationInterrupted()
+    }
+    throw failure
   } finally {
     settled = true
+    if (started) onMediaPlaying?.(false)
     clearTimeout(deadline)
     if (abort) signal.removeEventListener('abort', abort)
     void listener.remove().catch(() => {})
@@ -155,6 +173,9 @@ function playClip(source: string, rate: number, signal: AbortSignal, { onPlaybac
       if (Number.isFinite(audio.duration) && audio.duration > 0) onMediaProgress?.(audio.currentTime / audio.duration)
     }
     const ended = () => finish()
+    const paused = () => {
+      if (!audio.ended) finish(new NarrationInterrupted())
+    }
     const failed = () => finish(new Error('Narration could not play.'))
     const stopped = () => finish(new Error('Narration stopped.'))
     const timeout = setTimeout(failed, 45000)
@@ -166,6 +187,7 @@ function playClip(source: string, rate: number, signal: AbortSignal, { onPlaybac
       audio.removeEventListener('waiting', waiting)
       audio.removeEventListener('timeupdate', progress)
       audio.removeEventListener('ended', ended)
+      audio.removeEventListener('pause', paused)
       audio.removeEventListener('error', failed)
       signal.removeEventListener('abort', stopped)
       waiting()
@@ -183,6 +205,7 @@ function playClip(source: string, rate: number, signal: AbortSignal, { onPlaybac
     audio.addEventListener('waiting', waiting)
     if (onMediaProgress) audio.addEventListener('timeupdate', progress)
     audio.addEventListener('ended', ended, { once: true })
+    audio.addEventListener('pause', paused)
     audio.addEventListener('error', failed, { once: true })
     void audio.play().catch(failed)
   })
@@ -203,10 +226,10 @@ export async function say(text: string, voices: Voice[], key: string, rate: numb
     if (signal.aborted) throw narratorStopped()
     if (requestedLocal) {
       try {
-        await speakNative(text, requestedLocal, speed, signal, options.onPlayback)
+        await speakNative(text, requestedLocal, speed, signal, options)
         return
       } catch (failure) {
-        if (signal.aborted || options.preview) throw failure
+        if (signal.aborted || options.preview || failure instanceof NarrationInterrupted) throw failure
         await nativeStop
       }
     } else if (options.preview && ((key && !key.startsWith('kokoro:')) || accent === 'in')) {
@@ -220,7 +243,7 @@ export async function say(text: string, voices: Voice[], key: string, rate: numb
       const url = await bundled(text, pack)
       if (url) {
         try { await playClip(url, speed, signal, options); return }
-        catch (failure) { if (signal.aborted || options.preview) throw failure }
+        catch (failure) { if (signal.aborted || options.preview || failure instanceof NarrationInterrupted) throw failure }
       }
     }
     if (options.preview) throw new Error('The bundled sample is unavailable.')
@@ -235,12 +258,17 @@ export async function say(text: string, voices: Voice[], key: string, rate: numb
           }
           return
         }
-      } catch { /* A cloud failure never blocks offline narration. */ }
+      } catch (failure) {
+        if (failure instanceof NarrationInterrupted) throw failure
+      }
     }
     if (signal.aborted) throw narratorStopped()
-    const fallback = [localAccent, ...voices].find(voice => voice && voice !== requestedLocal)
+    const installed = await getVoices().catch(() => voices)
+    if (signal.aborted) throw narratorStopped()
+    const alternatives = installed.filter(voice => voice.voiceURI !== requestedLocal?.voiceURI)
+    const fallback = alternatives.find(voice => voice.lang.toLowerCase() === `en-${accent}`) ?? alternatives[0]
     if (!fallback) throw new Error('This example needs an installed offline English voice. Open Android text-to-speech settings to install one.')
-    await speakNative(text, fallback, speed, signal, options.onPlayback)
+    await speakNative(text, fallback, speed, signal, options)
   } finally {
     if (active === controller) active = undefined
   }

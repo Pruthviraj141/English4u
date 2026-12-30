@@ -15,7 +15,7 @@ import { Home } from './screens/Home'
 import { Practice } from './screens/Practice'
 import { Progress } from './screens/Progress'
 import { Settings } from './screens/Settings'
-import { clearInterruptedRecordings, getVoices, native, type Voice } from './services/audio'
+import { clearInterruptedRecordings, getVoices, native, onDeviceVoicesReady, type Voice } from './services/audio'
 import { sentenceFingerprint, similarFingerprint } from './lib/coach-contract'
 import { words } from './lib/scoring'
 import { defaults, read, save, tap, type Aggregate, type SessionConfig, type Settings as Preferences } from './services/storage'
@@ -145,11 +145,15 @@ export default function App() {
   useEffect(() => {
     if (!native) return
     let alive = true
-    const refresh = () => { void getVoices().then(result => { if (alive) setVoices(result) }).catch(() => {}) }
-    refresh()
-    const retry = setTimeout(refresh, 1200)
+    const refresh = () => { if (alive) void getVoices().then(result => { if (alive) setVoices(result) }).catch(() => {}) }
+    const readyListener = onDeviceVoicesReady(refresh)
+    void readyListener.then(() => { if (alive) refresh() }).catch(refresh)
     const listener = NativeApp.addListener('appStateChange', ({ isActive }) => { if (isActive) refresh() })
-    return () => { alive = false; clearTimeout(retry); void listener.then(handle => handle.remove()) }
+    return () => {
+      alive = false
+      void readyListener.then(handle => handle.remove()).catch(() => {})
+      void listener.then(handle => handle.remove()).catch(() => {})
+    }
   }, [])
   useEffect(() => {
     if (!native) return

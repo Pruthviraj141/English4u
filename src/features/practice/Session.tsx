@@ -9,7 +9,7 @@ import { countPractice, practiceTotals } from '../../lib/practice-totals'
 import { align, words } from '../../lib/scoring'
 import { joinSpeechTurns, sentenceProgress, shouldContinueShadowing } from '../../lib/speech-endpoint'
 import { beginVoiceTiming } from '../../lib/voice-timing'
-import { beginRecording, cancelPreload, cancelRecording, endRecording, native, preloadNarration, prepareRecording, recordingLevel, say, stopVoice, type Voice } from '../../services/audio'
+import { beginRecording, cancelPreload, cancelRecording, endRecording, native, NarrationInterrupted, preloadNarration, prepareRecording, recordingLevel, say, stopVoice, type Voice } from '../../services/audio'
 import { BufferedSpeechUnavailable, CaptureSuspended, closeBufferedSpeech, listen, NoSpeech, openBufferedSpeech, RecognitionInterrupted, prepareSpeech, type Capture } from '../../services/speech'
 import type { SpeechResolution } from '../../lib/speech-endpoint'
 import { playDing } from '../../services/sfx'
@@ -645,6 +645,11 @@ export function Session({ id, config, items: initialItems, settings, voices, par
       }
     } catch (failure) {
       if (!valid()) return
+      if (failure instanceof NarrationInterrupted) {
+        pause()
+        setError(failure.message)
+        return
+      }
       stop()
       setError(failure instanceof Error ? failure.message : 'Audio was interrupted. Try again.')
       move('error')
