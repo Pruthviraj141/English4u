@@ -2,7 +2,7 @@ import type { ObjectKind } from '../../lib/scene-catalog'
 
 // Each silhouette shares the same small viewbox and contour weight.
 export function VocabularyObject({ kind }: { kind: ObjectKind }) {
-  return <svg viewBox="0 0 80 72" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+  return <svg width="80" height="72" viewBox="0 0 80 72" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
     {kind === 'train' ? <g className="object-train"><rect x="12" y="14" width="55" height="39" rx="10" fill="#9edbd4"/><path d="M12 38h55M24 19v13m16-13v13m15-13v13M8 63h64"/><circle cx="24" cy="55" r="6" fill="#f6cf79"/><circle cx="55" cy="55" r="6" fill="#f6cf79"/></g>
     : kind === 'plane' ? <g className="object-plane"><path d="m8 32 62-20-22 48-13-19-14 12-1-17z" fill="#b5e6f4"/><path d="m20 36 50-24-35 29"/></g>
     : kind === 'cat' ? <g className="object-cat"><path d="M21 29 22 8l17 13 19-13 2 23c12 19 0 31-20 31S9 48 21 29Z" fill="#ffc28e"/><path d="m30 36 2 1m17 0 2-1m-17 9 6 3 5-3m-5 3v5M18 44l-9-2m10 10-9 2m51-10 10-2m-10 10 10 2"/></g>
@@ -21,6 +21,10 @@ export function VocabularyObject({ kind }: { kind: ObjectKind }) {
     : kind === 'calendar' ? <><rect x="11" y="16" width="58" height="47" rx="7" fill="#ffe5be"/><path d="M11 31h58M24 9v14m32-14v14M23 42h2m13 0h2m13 0h2M23 53h2m13 0h2"/><circle cx="54" cy="53" r="6" fill="#e59696"/></>
     : kind === 'map' ? <><path d="m8 19 20-7 24 8 20-8v42l-20 8-24-8-20 7Z" fill="#c8e1ac"/><path d="M28 12v42m24-34v42"/><path d="M15 46c19-19 33 8 49-19" stroke="#317d79" strokeDasharray="4 5"/><circle cx="65" cy="25" r="4" fill="#ec9696"/></>
     : kind === 'computer' ? <><rect x="14" y="12" width="52" height="37" rx="5" fill="#b4d8e8"/><path d="M7 59 14 49h52l7 10v4H7Z" fill="#ddd0ef"/><path d="m31 23-7 6 7 6m18-12 7 6-7 6m-6-13-6 15M30 56h20"/></>
+    : kind === 'umbrella' ? <><path d="M40 13C20 13 10 28 8 39q10-9 21 0 11-9 22 0 11-9 21 0c-2-11-12-26-32-26Z" fill="#b7c6ed"/><path d="M40 7v49q0 14-11 8m11-51q-12 13-11 26m11-26q12 13 11 26"/><path className="object-rain" d="m15 9-2 5m47-8-2 5M9 53l-2 5m59-7-2 5" stroke="#6ca2c5"/></>
+    : kind === 'bicycle' ? <g className="object-bicycle"><circle cx="19" cy="48" r="14" fill="#dceec7"/><circle cx="61" cy="48" r="14" fill="#dceec7"/><path d="m19 48 13-27 12 27H19l28-23 14 23m-14-23 4-11h9M27 21h12"/><circle cx="44" cy="48" r="3" fill="#e8aa7a"/></g>
+    : kind === 'camera' ? <><path d="m24 22 6-10h20l6 10"/><rect x="8" y="22" width="64" height="39" rx="9" fill="#b1d7d3"/><circle cx="40" cy="41" r="14" fill="#ecf3ec"/><circle cx="40" cy="41" r="8" fill="#afc6e4"/><path className="object-flash" d="M13 12V4m-4 4h8" stroke="#f0ba52"/><path d="M59 29h4"/></>
+    : kind === 'music' ? <g className="object-music"><path d="M25 51V20l36-8v30" strokeWidth="5"/><ellipse cx="18" cy="53" rx="10" ry="7" fill="#d7b7e7"/><ellipse cx="54" cy="44" rx="10" ry="7" fill="#a5d9d0"/><path d="M25 29l36-8"/></g>
     : kind === 'idea' ? <><path d="M28 50c0-12-12-12-12-27 0-27 48-27 48 0 0 15-12 15-12 27Z" fill="#ffda85"/><path d="M29 56h22m-19 7h16M34 50V31l6 5 6-5v19M8 9l-5-5m69 5 5-5"/></>
     : <><path d="M9 14h41q10 0 10 10v14q0 10-10 10H30L16 60l2-12q-9 0-9-10Z" fill="#bee4d9"/><path d="M50 34h15q8 0 8 8v10q0 9-9 9l1 9-12-9H41q-8 0-8-8v-5" fill="#d4bce9"/><path d="M23 28h23m-23 9h14m16 9h9"/></>}
   </svg>

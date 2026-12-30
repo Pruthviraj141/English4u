@@ -13,7 +13,10 @@ const faces = {
   success: 'celebrate', retry: 'encourage', paused: 'rest', idle: 'idle',
 } as const
 
-function SceneProp({ scene }: { scene: Scene }) {
+function SceneProp({ scene, focal }: { scene: Scene; focal?: Parameters<typeof VocabularyObject>[0]['kind'] }) {
+  if (focal && ['dog', 'cat', 'bird', 'umbrella', 'bicycle', 'camera', 'music', 'train', 'computer'].includes(focal)) {
+    return <g transform="translate(170 44) scale(1.25)"><VocabularyObject kind={focal} /></g>
+  }
   switch (scene) {
     case 'travel': return <g className="scene-art-travel">
       <path d="M21 117c29-22 63-21 83-6s2 33-20 26-9-29 15-36l23-5" fill="none" stroke="var(--scene-ink)" strokeOpacity=".45" strokeDasharray="4 7" />
@@ -102,8 +105,8 @@ export const SpeakingScene = memo(function SpeakingScene({ topic, text, pose, me
   const [selected, setSelected] = useState('')
   const interactive = pose === 'idle' || pose === 'paused' || pose === 'retry'
   const expression = pose === 'narrating' && !mediaPlaying ? 'think' : faces[pose]
-  return <div className="speaking-scene" data-scene={scene} data-pose={pose} data-heard={heard || undefined}>
-    <FlyingSky variant="session" active={mediaPlaying || pose === 'success'} />
+  return <div className="speaking-scene" data-scene={scene} data-pose={pose} data-heard={heard || undefined} data-motion={composition.motionAllowed}>
+    <FlyingSky variant="session" active={composition.motionAllowed && (mediaPlaying || pose === 'success')} />
     <svg viewBox="0 0 340 146" className="scene-landscape" aria-hidden focusable="false">
       <ellipse cx="170" cy="130" rx="147" ry="11" className="scene-shadow" />
       <path d="M17 128c7-21 33-23 59-24 46-2 73-12 127-11 56 2 94 9 117 35z" className="scene-ground" />
@@ -119,7 +122,7 @@ export const SpeakingScene = memo(function SpeakingScene({ topic, text, pose, me
     </div>
     <svg viewBox="0 0 340 146" className="scene-prop" aria-hidden focusable="false"
       stroke="var(--scene-ink)" strokeWidth="2.6" strokeLinejoin="round" strokeLinecap="round">
-      <SceneProp scene={scene} />
+      <SceneProp scene={scene} focal={composition.contextual ? composition.objects[0]?.kind : undefined} />
     </svg>
     <div className="vocabulary-objects" aria-label="Sentence picture cues">
       {composition.objects.map((object, index) => <button key={object.kind} type="button"

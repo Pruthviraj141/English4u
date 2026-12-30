@@ -27,3 +27,12 @@ test('every bundled sentence and prompt receives bounded deterministic picture c
   }
   t.diagnostic(`${texts.length} entries covered; ${contextual} explicit vocabulary compositions; ${texts.length - contextual} context fallbacks; ${kinds.size} object kinds.`)
 })
+
+test('ambiguous everyday verbs do not invent literal objects or affirmative actions', () => {
+  for (const text of ['I left the job.', 'They train every day.', 'Check whether these values match.', 'Call it a day.', 'The keys to success.', 'This could be a game changer.']) {
+    const result = composeScene(text, 'everyday')
+    assert.ok(!result.objects.some(object => ['train', 'map', 'phone', 'ball', 'house'].includes(object.kind)), text)
+  }
+  assert.equal(composeScene('The dog is not running.', 'everyday').motionAllowed, false)
+  assert.equal(composeScene('My bicycle is beside the door.', 'travel').objects[0].kind, 'bicycle')
+})

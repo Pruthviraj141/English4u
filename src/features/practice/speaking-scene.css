@@ -498,3 +498,11 @@
 }
 :root[data-reduced="true"] .vocabulary-object svg,
 :root[data-reduced="true"] .vocabulary-object svg * { animation: none !important; }
+[data-pose="narrating"] .object-bicycle { animation: object-travel 1.4s ease-in-out 2; }
+[data-pose="narrating"] .object-music { transform-origin: 40px 40px; animation: object-wag .6s ease-in-out 3 alternate; }
+[data-pose="narrating"] .object-rain { animation: scene-steam .9s ease-out 2; }
+[data-pose="narrating"] .object-flash { animation: object-check-in .7s ease-out 2; }
+.speaking-scene[data-motion="false"] :is(.scene-prop, .scene-prop *, .vocabulary-object svg, .vocabulary-object svg *) {
+  animation: none !important;
+}
+.scene-prop > g > svg { width: 80px; height: 72px; overflow: visible; }
