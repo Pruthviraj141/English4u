@@ -760,7 +760,6 @@ export function Session({ id, config, items: initialItems, settings, voices, par
           {!shadow && <p className="speaking-clock" aria-label="Speaking time remaining">{timeLabel(remaining)}</p>}
         </div>
         <SpeakingScene
-          key={item.id}
           topic={topic?.id ?? item.topic}
           text={item.text}
           pose={pose}

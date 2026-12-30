@@ -415,6 +415,7 @@ try {
   const skippedTurn = await silent.evaluate(() => window.voiceFixture.turnId)
   await silent.getByRole('button', { name: 'Skip', exact: true }).click()
   await expect(silentStage.locator('h1')).not.toHaveText(skipped)
+  await expect(silentStage.locator('.speaking-scene')).toHaveCount(1)
   await expect(silentStage).toHaveAttribute('data-pose', 'listening')
   expect(await silent.evaluate(skippedTurn => window.voiceFixture.events.some(
     event => event.event === 'close' && event.turnId === skippedTurn), skippedTurn)).toBe(true)
