@@ -1,12 +1,14 @@
 import { words } from './scoring.ts'
 
 export type Scene = 'travel' | 'food' | 'study' | 'work' | 'nature' | 'conversation'
-export type ObjectKind = 'train' | 'plane' | 'dog' | 'cat' | 'bird' | 'clock' | 'book' | 'cup' | 'phone' | 'house' | 'tree' | 'letter' | 'bag' | 'ball' | 'idea' | 'people' | 'checklist' | 'calendar' | 'map' | 'computer' | 'umbrella' | 'bicycle' | 'camera' | 'music' | 'bus' | 'shirt' | 'sun' | 'bed' | 'family'
+export type ObjectKind = 'train' | 'plane' | 'dog' | 'cat' | 'bird' | 'clock' | 'book' | 'cup' | 'phone' | 'house' | 'tree' | 'letter' | 'bag' | 'ball' | 'idea' | 'people' | 'checklist' | 'calendar' | 'map' | 'computer' | 'umbrella' | 'bicycle' | 'camera' | 'music' | 'bus' | 'shirt' | 'sun' | 'bed' | 'family' | 'window' | 'chair'
 interface ObjectRule { kind: ObjectKind; scene: Scene; terms: string[]; cue: string }
 const rule = (kind: ObjectKind, scene: Scene, terms: string, cue: string): ObjectRule =>
   ({ kind, scene, terms: terms.split(' '), cue })
 
 export const sceneObjects = [
+  rule('window', 'conversation', 'window windows', 'Picture the place where you are making the request.'),
+  rule('chair', 'conversation', 'chair chairs seat seats sofa sofas couch couches', 'Picture the place being offered or discussed.'),
   rule('bus', 'travel', 'bus buses taxi taxis', 'Picture the passengers, stop, and destination.'),
   rule('shirt', 'conversation', 'shirt shirts clothes clothing jacket jackets trousers shoes', 'Picture the clothing and the detail being described.'),
   rule('sun', 'nature', 'weather sunny sunshine sunrise sunset', 'Imagine the weather or time of day described.'),
@@ -24,7 +26,7 @@ export const sceneObjects = [
   rule('house', 'conversation', 'house houses home apartment door neighbour neighbors family', 'Picture the place and the people there.'),
   rule('tree', 'nature', 'tree trees garden gardens park forest outdoors', 'Imagine the place as you speak.'),
   rule('letter', 'work', 'email emails letter letters report reports document documents form forms file files', 'Notice what is being sent and to whom.'),
-  rule('bag', 'travel', 'bag bags shopping shop store buy bought price cost costs budget spend payment receipt refund money ticket tickets suitcase luggage', 'Imagine the exchange as you speak.'),
+  rule('bag', 'travel', 'bag bags shopping shop store price cost costs budget spend payment receipt refund money ticket tickets suitcase luggage', 'Imagine the exchange as you speak.'),
   rule('ball', 'nature', 'ball football cricket soccer tennis basketball sport sports', 'Picture who is playing and what happens.'),
   rule('idea', 'work', 'idea ideas think thought suggest suggestion solution problem decide decision explain reason', 'Pause briefly between your point and your reason.'),
   rule('checklist', 'work', 'check checked checking checklist list task tasks steps process project projects test tests plan plans requirements feedback', 'Identify the task or the detail being checked.'),
@@ -58,7 +60,7 @@ export function composeScene(text: string, topic: string) {
       position: tokens.findIndex(token => entry.terms.includes(token)) }] : []
   }).sort((a, b) => a.position - b.position).slice(0, 3)
   const negated = /\b(no|not|never|without|cannot|can't|don't|doesn't|didn't|isn't|wasn't|weren't|won't)\b/i.test(text)
-  const specific = objects.find(object => !['clock', 'calendar', 'idea', 'people'].includes(object.kind))
+  const specific = objects.find(object => !['bag'].includes(object.kind)) ?? objects.find(object => !['clock', 'calendar', 'idea', 'people'].includes(object.kind))
   const scene = specific?.scene ?? objects[0]?.scene ?? (Object.hasOwn(topicScenes, topic) ? topicScenes[topic] : 'conversation')
   const contextual = objects.length > 0
   if (!contextual) {
