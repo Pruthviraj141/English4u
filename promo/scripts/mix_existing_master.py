@@ -547,12 +547,31 @@ def main() -> None:
         ducked_lufs = audio_loudness(bed_ducked)
         cues_lufs = audio_loudness(cues)
 
-        # Mix voice + dynamically ducked music + warm organic SFX with gentle true-peak limiting
+        # Mix voice + dynamically ducked music + warm organic SFX in 64-bit float
+        voice_arr = read_wav_stereo(voice_wav)
+        bed_arr = read_wav_stereo(bed_ducked)
+        cues_arr = read_wav_stereo(cues)
+        n = min(len(voice_arr), len(bed_arr), len(cues_arr))
+        mixed_arr = voice_arr[:n] + bed_arr[:n] + cues_arr[:n]
+
+        # Transparent mastering soft-knee limiter above -2.2 dBFS (0.776) with -1.6 dBFS (0.832) ceiling
+        # so AAC 192k encoding stays cleanly below -0.5 dBFS without inter-sample clipping.
+        knee = 0.776
+        ceiling = 0.832
+        abs_m = np.abs(mixed_arr)
+        over = abs_m > knee
+        if np.any(over):
+            headroom = ceiling - knee
+            mixed_arr[over] = np.sign(mixed_arr[over]) * (
+                knee + headroom * np.tanh((abs_m[over] - knee) / headroom)
+            )
+        mixed_wav = folder / "final-mix.wav"
+        write_wav_stereo(mixed_wav, mixed_arr)
+
+        # Mux unchanged video bitstream with mastered 30.000s AAC audio
         run([
-            "ffmpeg", "-hide_banner", "-v", "error", "-y", "-i", str(master), "-i", str(bed_ducked), "-i", str(cues),
-            "-filter_complex",
-            "[0:a:0][1:a:0][2:a:0]amix=inputs=3:duration=longest:dropout_transition=0:normalize=0,"
-            "alimiter=limit=0.83:attack=4:release=60,apad=whole_dur=30,atrim=end_sample=1440000,asetpts=PTS-STARTPTS[mix]",
+            "ffmpeg", "-hide_banner", "-v", "error", "-y", "-i", str(master), "-i", str(mixed_wav),
+            "-filter_complex", "[1:a:0]apad=whole_dur=30,atrim=end_sample=1440000,asetpts=PTS-STARTPTS[mix]",
             "-map", "0:v:0", "-map", "[mix]", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
             "-t", "30", "-use_editlist", "1", "-movflags", "+faststart", str(target),
         ])
