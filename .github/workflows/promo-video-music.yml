@@ -1,0 +1,48 @@
+name: English4u Launch Music Mix
+
+on:
+  push:
+    branches: [promo/english4u-30s-music]
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  mix:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - name: Download the verified finished master
+        uses: actions/download-artifact@v8
+        with:
+          name: English4u-Instagram-Reel.mp4
+          path: ${{ runner.temp }}/english4u-master
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: 52714829759
+      - name: Ensure FFmpeg and FFprobe
+        shell: bash
+        run: |
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            sudo apt-get update -qq -o Acquire::Retries=2
+            sudo apt-get install -y -qq --no-install-recommends ffmpeg
+          fi
+          ffmpeg -version
+          ffprobe -version
+      - name: Generate original ambient bed and mix without re-encoding video
+        run: |
+          python -m pip install --disable-pip-version-check numpy==2.3.5
+          python promo/scripts/mix_existing_master.py \
+            --master "$RUNNER_TEMP/english4u-master/English4u-Instagram-Reel.mp4" \
+            --output "$RUNNER_TEMP/English4u-Launch-With-Music.mp4"
+      - name: Upload direct full-resolution MP4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          path: ${{ runner.temp }}/English4u-Launch-With-Music.mp4
+          archive: false
+          if-no-files-found: error
