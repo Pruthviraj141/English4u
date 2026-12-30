@@ -234,11 +234,11 @@ export function startCapture(
         }),
         add('transcript', event => {
           if (!opened) return
-          captured()
           isFinal = event.final
           if (event.final) timing('providerFinal', event.nativeMs)
           if (latest === event.text) return
           const content = words(event.text).join(' ')
+          if (content) captured()
           const previous = words(latest).join(' ')
           latest = event.text
           onPartial(latest)

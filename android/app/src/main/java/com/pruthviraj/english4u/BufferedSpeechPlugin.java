@@ -577,8 +577,6 @@ public class BufferedSpeechPlugin extends Plugin {
         Runnable turnTimeout;
         Runnable finishTimeout;
         final SpeechSegments segments = new SpeechSegments();
-        String partial = "";
-        long partialStartsAt = -1;
         int pendingBytes;
         volatile boolean acceptedFrame;
         double energy;
@@ -692,9 +690,10 @@ public class BufferedSpeechPlugin extends Plugin {
             }
         }
 
-        private String topMatch(Bundle results) {
+        private SpeechSegments.Result topMatch(Bundle results) {
             ArrayList<String> matches = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-            return matches == null || matches.isEmpty() || matches.get(0) == null ? "" : matches.get(0);
+            String text = matches == null || matches.isEmpty() || matches.get(0) == null ? "" : matches.get(0);
+            return Build.VERSION.SDK_INT >= 34 ? timedMatch(results, text) : new SpeechSegments.Result(text);
         }
 
         private void publish(String text, boolean isFinal) {
@@ -704,25 +703,25 @@ public class BufferedSpeechPlugin extends Plugin {
 
         @Override public void onPartialResults(Bundle results) {
             if (!active() || current.gateNs == 0 || (current.buffered && !current.acceptedFrame)) return;
-            current.partial = topMatch(results);
-            current.partialStartsAt = Build.VERSION.SDK_INT >= 34 ? segmentStart(results) : -1;
-            publish(current.segments.withPartial(current.partial, current.partialStartsAt), false);
+            current.segments.revise(topMatch(results));
+            publish(current.segments.live(), false);
         }
 
         @Override public void onSegmentResults(Bundle results) {
             if (!active() || current.gateNs == 0 || (current.buffered && !current.acceptedFrame)) return;
-            String text = topMatch(results);
-            if (text.trim().isEmpty()) return;
-            long startsAt = Build.VERSION.SDK_INT >= 34 ? segmentStart(results) : -1;
-            if (current.segments.append(text, startsAt)) {
-                current.partial = "";
-                current.partialStartsAt = -1;
-            }
-            publish(current.segments.withPartial(current.partial, current.partialStartsAt), false);
+            SpeechSegments.Result result = topMatch(results);
+            if (result.empty()) return;
+            current.segments.append(result);
+            publish(current.segments.live(), false);
         }
 
         private void complete(String text, boolean isFinal) {
             if (!active()) return;
+            String blocked = captureBlock();
+            if (blocked != null) {
+                end(current, "error", blocked, true);
+                return;
+            }
             if (current.gateNs == 0) {
                 resetPrewarm();
                 return;
@@ -732,11 +731,13 @@ public class BufferedSpeechPlugin extends Plugin {
         }
 
         @Override public void onResults(Bundle results) {
-            complete(topMatch(results), true);
+            if (!active()) return;
+            SpeechSegments.Result result = topMatch(results);
+            complete(current.segments.finish(result), !result.empty() || !current.segments.hasPartial());
         }
 
         @Override public void onEndOfSegmentedSession() {
-            complete(current.segments.withPartial(current.partial, current.partialStartsAt), current.partial.trim().isEmpty());
+            complete(current.segments.live(), !current.segments.hasPartial());
         }
 
         @Override public void onError(int error) {
@@ -767,11 +768,25 @@ public class BufferedSpeechPlugin extends Plugin {
     }
 
     @RequiresApi(34)
-    private static long segmentStart(Bundle results) {
+    private static SpeechSegments.Result timedMatch(Bundle results, String text) {
         ArrayList<RecognitionPart> parts = results.getParcelableArrayList(SpeechRecognizer.RECOGNITION_PARTS, RecognitionPart.class);
-        if (parts == null || parts.isEmpty()) return -1;
+        if (text.isEmpty() || parts == null || parts.isEmpty()) return new SpeechSegments.Result(text);
         long first = parts.get(0).getTimestampMillis();
+        long last = parts.get(parts.size() - 1).getTimestampMillis();
         // Services with no timing support can report zero for every word.
-        return first > 0 || parts.get(parts.size() - 1).getTimestampMillis() > 0 ? first : -1;
+        if (first < 0 || last <= 0) return new SpeechSegments.Result(text);
+        String[] words = text.trim().split("\\s+");
+        long[] times = words.length == parts.size() ? new long[words.length] : null;
+        long previous = first;
+        for (int i = 0; i < parts.size(); i++) {
+            RecognitionPart part = parts.get(i);
+            long time = part.getTimestampMillis();
+            if (time < previous) return new SpeechSegments.Result(text);
+            previous = time;
+            if (times == null) continue;
+            if (!words[i].equals(part.getRawText()) && !words[i].equals(part.getFormattedText())) times = null;
+            else times[i] = time;
+        }
+        return new SpeechSegments.Result(text, first, last, times);
     }
 }

@@ -205,18 +205,20 @@ test('pause/background cancellation before playback end cannot open a late gate'
   assert.equal(f.listenerCount, 0)
 })
 
-test('meter events do not signal microphone readiness and focus loss interrupts without a score', async () => {
+test('meter and empty transcript events cannot signal readiness, and focus loss discards speech', async () => {
   const f = fixture()
   let ready = false
   const capture = startCapture(f.bridge, 'en-IN', true, 20, () => { ready = true }, () => {})
   const interrupted = assert.rejects(capture.result, /Audio was interrupted/)
   await flush()
   f.level(.75)
+  f.words('…')
   assert.equal(ready, false)
   f.state('recognizerReady')
   assert.equal(ready, true)
   f.words('Some unconfirmed words')
   f.state('stopped', { reason: 'error', errorCode: 'AUDIO_FOCUS_LOST' })
+  f.words('New words from an interrupted recognizer', true)
   await interrupted
   assert.equal(f.listenerCount, 0)
 })
