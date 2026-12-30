@@ -14,7 +14,22 @@ const faces = {
 } as const
 
 function SceneProp({ scene, focal }: { scene: Scene; focal?: Parameters<typeof VocabularyObject>[0]['kind'] }) {
-  if (focal && ['dog', 'cat', 'bird', 'umbrella', 'bicycle', 'camera', 'music', 'train', 'computer'].includes(focal)) {
+  if (focal === 'bus') return <g className="scene-art-bus">
+    <path d="M120 132h184" strokeDasharray="12 9" stroke="var(--scene-mark)" />
+    <path d="M281 126V55" /><rect x="265" y="41" width="33" height="24" rx="7" fill="#cee6ed" />
+    <path d="M273 48h17m-17 8h17" />
+    <g transform="translate(150 47) scale(1.15)"><VocabularyObject kind="bus" /></g>
+  </g>
+  if (focal === 'bed') return <g>
+    <path d="M281 36q-20 0-20 19t20 19q-13-17 0-38Z" fill="#f7dea0" />
+    <path d="m302 76 2 7 7 2-7 2-2 7-2-7-7-2 7-2Z" fill="#cdbbea" />
+    <g transform="translate(153 51) scale(1.15)"><VocabularyObject kind="bed" /></g>
+  </g>
+  if (focal === 'family') return <g>
+    <path d="M267 56c-18-20-33 8 0 25 33-17 18-45 0-25Z" fill="#efb0ad" />
+    <g transform="translate(155 49) scale(1.1)"><VocabularyObject kind="family" /></g>
+  </g>
+  if (focal && ['dog', 'cat', 'bird', 'umbrella', 'bicycle', 'camera', 'music', 'train', 'computer', 'bus', 'shirt', 'sun', 'bed', 'family'].includes(focal)) {
     return <g transform="translate(170 44) scale(1.25)"><VocabularyObject kind={focal} /></g>
   }
   switch (scene) {

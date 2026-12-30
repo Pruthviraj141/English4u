@@ -36,3 +36,13 @@ test('ambiguous everyday verbs do not invent literal objects or affirmative acti
   assert.equal(composeScene('The dog is not running.', 'everyday').motionAllowed, false)
   assert.equal(composeScene('My bicycle is beside the door.', 'travel').objects[0].kind, 'bicycle')
 })
+
+test('new pictures describe concrete sentence wording and preserve negation', () => {
+  for (const [text, kind] of [
+    ['We missed the last bus.', 'bus'], ['Can I exchange this shirt?', 'shirt'],
+    ['The weather is supposed to be nice.', 'sun'], ['My mother was a student.', 'family'],
+    ['Have you been sleeping better?', 'bed'],
+  ]) assert.equal(composeScene(text, 'everyday').objects[0].kind, kind)
+  assert.ok(!composeScene('She is busy with her career.', 'work').objects.some(object => object.kind === 'bus'))
+  assert.equal(composeScene('The bus is not moving.', 'travel').motionAllowed, false)
+})

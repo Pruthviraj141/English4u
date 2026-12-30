@@ -1,19 +1,24 @@
 import { words } from './scoring.ts'
 
 export type Scene = 'travel' | 'food' | 'study' | 'work' | 'nature' | 'conversation'
-export type ObjectKind = 'train' | 'plane' | 'dog' | 'cat' | 'bird' | 'clock' | 'book' | 'cup' | 'phone' | 'house' | 'tree' | 'letter' | 'bag' | 'ball' | 'idea' | 'people' | 'checklist' | 'calendar' | 'map' | 'computer' | 'umbrella' | 'bicycle' | 'camera' | 'music'
+export type ObjectKind = 'train' | 'plane' | 'dog' | 'cat' | 'bird' | 'clock' | 'book' | 'cup' | 'phone' | 'house' | 'tree' | 'letter' | 'bag' | 'ball' | 'idea' | 'people' | 'checklist' | 'calendar' | 'map' | 'computer' | 'umbrella' | 'bicycle' | 'camera' | 'music' | 'bus' | 'shirt' | 'sun' | 'bed' | 'family'
 interface ObjectRule { kind: ObjectKind; scene: Scene; terms: string[]; cue: string }
 const rule = (kind: ObjectKind, scene: Scene, terms: string, cue: string): ObjectRule =>
   ({ kind, scene, terms: terms.split(' '), cue })
 
 export const sceneObjects = [
+  rule('bus', 'travel', 'bus buses taxi taxis', 'Picture the passengers, stop, and destination.'),
+  rule('shirt', 'conversation', 'shirt shirts clothes clothing jacket jackets trousers shoes', 'Picture the clothing and the detail being described.'),
+  rule('sun', 'nature', 'weather sunny sunshine sunrise sunset', 'Imagine the weather or time of day described.'),
+  rule('bed', 'conversation', 'bed beds bedroom sleeping asleep', 'Picture the room and the person resting.'),
+  rule('family', 'conversation', 'mother father sister brother parents grandparents grandmother grandfather', 'Imagine saying this to someone in your family.'),
   rule('train', 'travel', 'train trains railway metro', 'Picture the journey as you say the sentence.'),
   rule('plane', 'travel', 'plane planes flight flights airport boarding passport abroad', 'Imagine where the journey begins and ends.'),
   rule('dog', 'nature', 'dog dogs puppy puppies pet pets', 'Picture who is doing the action.'),
   rule('cat', 'nature', 'cat cats kitten kittens', 'Follow the action in the sentence.'),
   rule('bird', 'nature', 'bird birds sparrow parrot wings', 'Imagine the movement as you speak.'),
   rule('clock', 'conversation', 'time clock clocks hour hours minute minutes early late earlier later morning evening', 'Pay attention to when the action happens.'),
-  rule('book', 'study', 'book books notebook textbooks textbook college lecture exam lesson library', 'Try the sentence in natural groups of words.'),
+  rule('book', 'study', 'book books notebook textbooks textbook college lecture exam lesson library classroom campus syllabus', 'Try the sentence in natural groups of words.'),
   rule('cup', 'food', 'tea coffee cup cups drink drinks breakfast lunch dinner restaurant meal food cooking kitchen', 'Picture yourself ordering or sharing a meal.'),
   rule('phone', 'work', 'phone phones smartphone mobile voicemail', 'Imagine saying this to the person on the call.'),
   rule('house', 'conversation', 'house houses home apartment door neighbour neighbors family', 'Picture the place and the people there.'),
@@ -44,6 +49,7 @@ export function composeScene(text: string, topic: string) {
   const objects = sceneObjects.flatMap(entry => {
     const matched = tokens.filter((token, index) => {
       if (!entry.terms.includes(token)) return false
+      if (token === 'bus' && ['busy', 'business'].includes(tokens[index + 1])) return false
       if (token === 'train' && ['i', 'we', 'they', 'you', 'to', 'will', 'can', 'must'].includes(tokens[index - 1])) return false
       if (token === 'park' && ['to', 'will', 'can', 'please'].includes(tokens[index - 1])) return false
       return true

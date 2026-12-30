@@ -508,3 +508,8 @@
   animation: none !important;
 }
 .scene-prop > g > svg { width: 80px; height: 72px; overflow: visible; }
+
+[data-pose="narrating"] .object-bus { animation: object-travel 1.4s ease-in-out 2; }
+[data-pose="narrating"] .object-shirt { transform-origin: 40px 12px; animation: object-wag .8s ease-in-out 2 alternate; }
+[data-pose="narrating"] .object-sun { transform-origin: 40px 35px; animation: object-clock 1.8s ease-out; }
+[data-pose="narrating"] .object-sleep { animation: scene-steam 1.2s ease-out 2; }
