@@ -107,6 +107,7 @@ jobs:
           grep -F "sdkVersion:'24'" "$badging"
           grep -F "targetSdkVersion:'36'" "$badging"
           grep -F "application-label:'English4u Voice Preview'" "$badging"
+          grep -F "label='English4u Voice Preview'" "$badging" | grep -F 'launchable-activity:'
           grep -F "uses-permission: name='android.permission.RECORD_AUDIO'" "$badging"
           "$tools/aapt2" dump resources "$apk" > /dev/null
           if grep -E "^package:.* split=|^uses-split:" "$badging"; then
