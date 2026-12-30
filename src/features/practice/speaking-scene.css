@@ -516,6 +516,14 @@
 
 [data-pose="narrating"] .object-window { animation: scene-arrive .6s ease-out 1; }
 [data-pose="narrating"] .object-chair { animation: object-stretch 1.1s ease-in-out 1; }
+[data-pose="narrating"] .object-car { animation: object-travel 1.4s ease-in-out 2; }
+[data-pose="narrating"] .object-parcel { animation: scene-arrive .6s ease-out both; }
+[data-pose="narrating"] .object-table { transform-origin: 40px 24px; animation: object-stretch 1.1s ease-in-out 1; }
+[data-pose="narrating"] .object-washer .object-drum { transform-origin: 40px 43px; animation: object-clock 1.2s ease-in-out 2 alternate; }
+[data-pose="narrating"] .object-cake .object-flame { transform-origin: 40px 18px; animation: object-wag .55s ease-in-out 3 alternate; }
+[data-pose="success"] .object-cake { animation: object-recognised .45s ease-out; }
+[data-pose="success"] .object-fruit { animation: object-recognised .45s ease-out; }
+[data-pose="success"] .object-ticket { animation: object-recognised .45s ease-out; }
 
 /* The sentence dog reacts to practice state; no timers or audio subscriptions. */
 .object-dog { color: #523127; stroke: currentColor; }

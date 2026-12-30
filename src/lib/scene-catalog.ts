@@ -1,7 +1,7 @@
 import { words } from './scoring.ts'
 
 export type Scene = 'travel' | 'food' | 'study' | 'work' | 'nature' | 'conversation'
-export type ObjectKind = 'train' | 'plane' | 'dog' | 'cat' | 'bird' | 'clock' | 'book' | 'cup' | 'phone' | 'house' | 'tree' | 'letter' | 'bag' | 'ball' | 'idea' | 'people' | 'checklist' | 'calendar' | 'map' | 'computer' | 'umbrella' | 'bicycle' | 'camera' | 'music' | 'bus' | 'shirt' | 'sun' | 'bed' | 'family' | 'window' | 'chair'
+export type ObjectKind = 'train' | 'plane' | 'dog' | 'cat' | 'bird' | 'clock' | 'book' | 'cup' | 'phone' | 'house' | 'tree' | 'letter' | 'bag' | 'ball' | 'idea' | 'people' | 'checklist' | 'calendar' | 'map' | 'computer' | 'umbrella' | 'bicycle' | 'camera' | 'music' | 'bus' | 'shirt' | 'sun' | 'bed' | 'family' | 'window' | 'chair' | 'plate' | 'table' | 'parcel' | 'car' | 'washer' | 'medicine' | 'water' | 'cake' | 'fruit' | 'ticket'
 interface ObjectRule { kind: ObjectKind; scene: Scene; terms: string[]; cue: string }
 const rule = (kind: ObjectKind, scene: Scene, terms: string, cue: string): ObjectRule =>
   ({ kind, scene, terms: terms.split(' '), cue })
@@ -9,6 +9,16 @@ const rule = (kind: ObjectKind, scene: Scene, terms: string, cue: string): Objec
 export const sceneObjects = [
   rule('window', 'conversation', 'window windows', 'Picture the place where you are making the request.'),
   rule('chair', 'conversation', 'chair chairs seat seats sofa sofas couch couches', 'Picture the place being offered or discussed.'),
+  rule('plate', 'food', 'plate plates dish dishes thali rice dosa poha curd raita chutney', 'Picture the food or plate.'),
+  rule('table', 'conversation', 'table tables desk desks', 'Picture the table where the conversation or meal is happening.'),
+  rule('parcel', 'travel', 'parcel parcels package packages delivery deliveries', 'Picture the parcel arriving or being sent.'),
+  rule('car', 'travel', 'car cars vehicle vehicles', 'Picture the vehicle and where it is going.'),
+  rule('washer', 'conversation', 'laundry detergent dryer machine', 'Picture the laundry being washed.'),
+  rule('medicine', 'conversation', 'prescription prescriptions pharmacy medicine medicines medication', 'Picture the medicine being picked up or used.'),
+  rule('water', 'food', 'water bottle bottles', 'Picture the drinking water or bottle.'),
+  rule('cake', 'food', 'cake cakes', 'Picture the cake being shared.'),
+  rule('fruit', 'food', 'fruit fruits apple apples banana bananas mango mangoes', 'Picture the fruit being bought or shared.'),
+  rule('ticket', 'travel', 'ticket tickets', 'Picture the ticket for this journey.'),
   rule('bus', 'travel', 'bus buses taxi taxis', 'Picture the passengers, stop, and destination.'),
   rule('shirt', 'conversation', 'shirt shirts clothes clothing jacket jackets trousers shoes', 'Picture the clothing and the detail being described.'),
   rule('sun', 'nature', 'weather sunny sunshine sunrise sunset', 'Imagine the weather or time of day described.'),
@@ -26,7 +36,7 @@ export const sceneObjects = [
   rule('house', 'conversation', 'house houses home apartment door neighbour neighbors family', 'Picture the place and the people there.'),
   rule('tree', 'nature', 'tree trees garden gardens park forest outdoors', 'Imagine the place as you speak.'),
   rule('letter', 'work', 'email emails letter letters report reports document documents form forms file files', 'Notice what is being sent and to whom.'),
-  rule('bag', 'travel', 'bag bags shopping shop store price cost costs budget spend payment receipt refund money ticket tickets suitcase luggage', 'Imagine the exchange as you speak.'),
+  rule('bag', 'travel', 'bag bags shopping shop store price cost costs budget spend payment receipt refund money suitcase luggage', 'Imagine the exchange as you speak.'),
   rule('ball', 'nature', 'ball football cricket soccer tennis basketball sport sports', 'Picture who is playing and what happens.'),
   rule('idea', 'work', 'idea ideas think thought suggest suggestion solution problem decide decision explain reason', 'Pause briefly between your point and your reason.'),
   rule('checklist', 'work', 'check checked checking checklist list task tasks steps process project projects test tests plan plans requirements feedback', 'Identify the task or the detail being checked.'),
@@ -56,6 +66,17 @@ export function composeScene(text: string, topic: string) {
       if (token === 'park' && ['to', 'will', 'can', 'please'].includes(tokens[index - 1])) return []
       if (token === 'windows' && ['microsoft', 'operating', 'system', 'update', 'updates', 'version', 'driver'].some(word => word === tokens[index - 1] || word === tokens[index + 1])) return []
       if (token === 'window' && tokens[index + 1] === 'of' && ['opportunity', 'possibility'].includes(tokens[index + 2])) return []
+      if (token === 'table' && (['database', 'sql', 'contents', 'multiplication', 'periodic'].includes(tokens[index - 1]) || ['database', 'sql', 'contents', 'multiplication', 'periodic'].includes(tokens[index + 1]))) return []
+      if (token === 'dish' || token === 'dishes') {
+        if (tokens[index - 1] === 'satellite' || tokens[index - 1] === 'main' || tokens[index - 1] === 'side') return []
+      }
+      if (['package', 'packages', 'parcel', 'parcels'].includes(token) && ['software', 'java', 'npm', 'python'].some(word => tokens[index - 1] === word || tokens[index + 1] === word)) return []
+      if (['delivery', 'deliveries'].includes(token) && !tokens.slice(Math.max(0, index - 3), index + 4).some(word => ['package', 'parcel', 'door', 'home', 'courier', 'driver', 'arrived'].includes(word))) return []
+      if (token === 'machine' && tokens[index - 1] !== 'washing') return []
+      if (token === 'water' && !['drink', 'drinking', 'bottle', 'glass', 'tap', 'boil', 'cold', 'hot', 'mineral', 'carry', 'bring'].some(word => tokens[index - 1] === word || tokens[index + 1] === word)) return []
+      if (['laundry', 'detergent', 'dryer'].includes(token) && ['hands', 'hand', 'dish', 'dishes'].some(word => tokens[index - 1] === word || tokens[index + 1] === word)) return []
+      if (['apple', 'apples'].includes(token) && (tokens[index + 1] === 'released' || tokens[index + 1] === 'announced' || ['iphone', 'ipad', 'mac', 'company', 'store'].some(word => tokens[index - 1] === word || tokens[index + 1] === word))) return []
+      if (token === 'ticket' && tokens.slice(Math.max(0, index - 3), index + 4).some(word => ['support', 'issue', 'helpdesk', 'software', 'service'].includes(word))) return []
       return [{ token, index }]
     })
     return matched.length ? [{ kind: entry.kind, terms: [...new Set(matched.map(item => item.token))], cue: entry.cue, scene: entry.scene,

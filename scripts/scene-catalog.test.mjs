@@ -61,3 +61,32 @@ test('new pictures describe concrete sentence wording and preserve negation', ()
   assert.ok(!composeScene('The Windows update needs a restart.', 'technology').objects.some(object => object.kind === 'window'))
   assert.ok(!composeScene('This is a window of opportunity.', 'everyday').objects.some(object => object.kind === 'window'))
 })
+
+test('gallery cues cover concrete everyday sentences without technical or figurative collisions', () => {
+  const samples = [
+    ["I don't want to do the dishes.", 'plate'],
+    ['Does the thali come with an extra serving of rice?', 'plate'],
+    ['We are moving the table closer to the window.', 'table'],
+    ['My parcel arrived while I was buying vegetables.', 'parcel'],
+    ['A delivery arrived while I was out.', 'parcel'],
+    ['I took the wrong car to the station.', 'car'],
+    ["We're out of laundry detergent.", 'washer'],
+    ['The washing machine is making a strange noise.', 'washer'],
+    ['Please pick up my prescription at the pharmacy.', 'medicine'],
+    ['Is there drinking water here?', 'water'],
+    ["We'd all brought cake for her birthday.", 'cake'],
+    ['I bought some fruit outside the station.', 'fruit'],
+    ['Could you check whether this ticket covers the return journey?', 'ticket'],
+  ]
+  for (const [text, kind] of samples) assert.ok(composeScene(text, 'everyday').objects.some(object => object.kind === kind), kind + ': ' + text)
+  for (const [text, kind] of [
+    ['The SQL table stores customer records.', 'table'],
+    ['Install the Java package before running npm.', 'parcel'],
+    ['That is a ticket to a support issue.', 'ticket'],
+    ['The water of the argument was hard to follow.', 'water'],
+    ['She is washing her hands.', 'washer'],
+    ['Apple released a new phone.', 'fruit'],
+    ['He delivered the news yesterday.', 'parcel'],
+  ]) assert.ok(!composeScene(text, 'everyday').objects.some(object => object.kind === kind), kind + ': ' + text)
+  assert.ok(!composeScene('The delivery was delayed by the new software.', 'everyday').objects.some(object => object.kind === 'parcel'))
+})

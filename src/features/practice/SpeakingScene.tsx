@@ -29,7 +29,7 @@ function SceneProp({ scene, focal }: { scene: Scene; focal?: Parameters<typeof V
     <path d="M267 56c-18-20-33 8 0 25 33-17 18-45 0-25Z" fill="#efb0ad" />
     <g transform="translate(155 49) scale(1.1)"><VocabularyObject kind="family" /></g>
   </g>
-  if (focal && ['dog', 'cat', 'bird', 'umbrella', 'bicycle', 'camera', 'music', 'train', 'computer', 'bus', 'shirt', 'sun', 'bed', 'family', 'window', 'chair'].includes(focal)) {
+  if (focal && ['dog', 'cat', 'bird', 'umbrella', 'bicycle', 'camera', 'music', 'train', 'computer', 'bus', 'shirt', 'sun', 'bed', 'family', 'window', 'chair', 'plate', 'table', 'parcel', 'car', 'washer', 'medicine', 'water', 'cake', 'fruit', 'ticket'].includes(focal)) {
     return <g transform="translate(170 44) scale(1.25)"><VocabularyObject kind={focal} /></g>
   }
   switch (scene) {

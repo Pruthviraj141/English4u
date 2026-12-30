@@ -409,7 +409,7 @@ try {
 
   const curriculum = JSON.parse(readFileSync(new URL('../src/data/journey.json', import.meta.url)))
   const levels = curriculum.chapters.flatMap(chapter => chapter.levels)
-  for (const [index, kind] of ['bus', 'shirt', 'sun', 'bed', 'family', 'dog', 'dog', 'train'].entries()) {
+  for (const [index, kind] of ['bus', 'shirt', 'sun', 'bed', 'family', 'dog', 'dog', 'train', 'plate', 'car', 'medicine', 'ticket'].entries()) {
     const matches = item => {
       const { focal, objects } = composeScene(item.text, '')
       return focal === kind && (kind !== 'train' || objects[0].kind !== kind)
@@ -435,6 +435,7 @@ try {
       await page.getByRole('button', { name: 'Skip', exact: true }).click()
     }
     await expect(stage.locator('h1')).toHaveText(target.text)
+    await expect(stage.locator('.scene-prop .' + 'object-' + kind)).toBeVisible()
     await expect(stage.locator('.vocabulary-object').first()).toBeDisabled()
     const sceneShot = `360-catalogue-${kind}${kind === 'dog' && reduced ? '-reduced' : ''}`
     const dog = stage.locator('.scene-prop .object-dog')
