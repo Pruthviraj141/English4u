@@ -100,7 +100,8 @@ jobs:
           "$tools/zipalign" -c -P 16 4 "$apk"
           "$tools/apksigner" verify --min-sdk-version 24 --verbose --print-certs "$apk"
           badging="$RUNNER_TEMP/english4u-preview-badging.txt"
-          "$tools/aapt2" dump badging "$apk" > "$badging"
+          # The original aapt prints a stable sdkVersion field for the installer metadata check.
+          "$tools/aapt" dump badging "$apk" > "$badging"
           grep -E "^(package:|sdkVersion:|targetSdkVersion:|launchable-activity:|native-code:)" "$badging"
           grep -F "package: name='com.pruthviraj.english4u.voicepreview'" "$badging"
           grep -F "sdkVersion:'24'" "$badging"
