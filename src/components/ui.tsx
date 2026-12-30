@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type ButtonHTMLAttributes, type ReactNode } from 'react'
+import { useId, useLayoutEffect, useRef, type ButtonHTMLAttributes, type ReactNode } from 'react'
 import { AnimatePresence, m } from 'motion/react'
 import { AudioLines, BriefcaseBusiness, MessageCircle, X } from 'lucide-react'
 import type { Mode } from '../data/content'
@@ -25,10 +25,16 @@ export function Heading({ title, subtitle }: { title: string; subtitle: string }
 }
 export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null)
-  useEffect(() => {
+  useLayoutEffect(() => {
     const dialog = ref.current
+    const opener = document.activeElement
     dialog?.showModal()
-    return () => { dialog?.close() }
+    return () => {
+      dialog?.close()
+      if (document.activeElement === document.body && opener instanceof HTMLElement && opener.isConnected) {
+        opener.focus({ preventScroll: true })
+      }
+    }
   }, [])
   return <m.dialog layoutRoot layoutScroll ref={ref} className="sheet-dialog" aria-label={title}
     onCancel={event => { event.preventDefault(); onClose() }}

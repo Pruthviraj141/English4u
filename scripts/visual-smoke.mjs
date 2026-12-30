@@ -9,7 +9,7 @@ try {
     const dark = width === 390
     const page = await browser.newPage({
       viewport: { width, height: 820 }, isMobile: true, hasTouch: true,
-      colorScheme: dark ? 'dark' : 'light', reducedMotion: 'reduce',
+      colorScheme: dark ? 'dark' : 'light', reducedMotion: dark ? 'reduce' : 'no-preference',
     })
     async function shot(name) {
       await page.evaluate(() => document.fonts.ready)
@@ -34,6 +34,8 @@ try {
     await shot('home')
     await nav.getByRole('button', { name: 'Practice', exact: true }).click()
     await expect(page.getByRole('heading', { name: 'Practice', exact: true })).toBeVisible()
+    await expect(nav.locator('.nav-thumb')).toHaveCount(1)
+    await expect(nav.getByRole('button', { name: 'Practice', exact: true }).locator('.nav-thumb')).toBeVisible()
     await shot('practice')
     const journeyCard = page.locator('.practice-shadowing + .journey-promo')
     await expect(journeyCard).toBeVisible()
@@ -95,7 +97,24 @@ try {
     await expect(page.getByRole('heading', { name: 'Progress', exact: true })).toBeVisible()
     await shot('progress')
     await nav.getByRole('button', { name: 'Practice', exact: true }).click()
-    await page.locator('.practice-shadowing').click()
+    const shadowing = page.locator('.practice-shadowing')
+    await shadowing.focus()
+    await shadowing.press('Enter')
+    const picker = page.getByRole('dialog', { name: 'Choose your lesson' })
+    await expect(picker).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(picker).toHaveCount(0)
+    await expect(shadowing).toBeFocused()
+    await shadowing.click()
+    const difficulty = picker.getByRole('group', { name: 'Difficulty' })
+    const previous = difficulty.locator('[aria-pressed="true"]')
+    const original = await previous.count() ? await previous.innerText() : null
+    const target = difficulty.getByRole('button', { name: /^Advanced/ })
+    await target.focus()
+    await target.press('Space')
+    await expect(target).toHaveAttribute('aria-pressed', 'true')
+    await expect(target.locator('.difficulty-thumb')).toBeVisible()
+    if (original) await difficulty.getByRole('button', { name: original.replace(/\s+/g, ' ') }).tap()
     await page.getByRole('button', { name: 'Start shadowing' }).click()
     await expect(page.getByText('Open the Android app to use narration and the microphone.')).toBeVisible()
     await shot('active-shadowing')
@@ -106,6 +125,16 @@ try {
     await page.getByRole('button', { name: 'Done', exact: true }).click()
     await nav.getByRole('button', { name: 'Settings', exact: true }).click()
     await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible()
+    const subtitles = page.getByRole('switch', { name: 'Show shadowing subtitles' })
+    const before = await subtitles.isChecked()
+    await subtitles.focus()
+    await subtitles.press('Space')
+    expect(await subtitles.isChecked()).toBe(!before)
+    await page.reload()
+    await nav.getByRole('button', { name: 'Settings', exact: true }).click()
+    expect(await subtitles.isChecked()).toBe(!before)
+    await subtitles.tap()
+    expect(await subtitles.isChecked()).toBe(before)
     await shot('settings')
     if (!dark) {
       const library = JSON.parse(await readFile(new URL('../src/data/daily.json', import.meta.url), 'utf8'))
