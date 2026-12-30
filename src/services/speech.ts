@@ -1,3 +1,5 @@
+
+
 import {
   SpeechRecognition,
   type SpeechRecognitionAudioLevelEvent,
@@ -95,8 +97,8 @@ export class NoSpeech extends Error {
   constructor() { super('No speech was recognised.') }
 }
 
-export class RecognitionInterrupted extends Error {}
-export class BufferedSpeechUnavailable extends Error {}
+export class RecognitionInterrupted extends Error { }
+export class BufferedSpeechUnavailable extends Error { }
 
 let recognizerBlocked = false
 let pendingRelease: Promise<void> = Promise.resolve()
@@ -217,7 +219,7 @@ export function listen(
     ])
     clearTimeout(deadline)
     if (!ended) {
-      await backend.forceStop({ timeout: 150 }).catch(() => {})
+      await backend.forceStop({ timeout: 150 }).catch(() => { })
       let graceDeadline: ReturnType<typeof setTimeout> | undefined
       const graceEnded = await Promise.race([
         released.then(() => true),
@@ -259,13 +261,13 @@ export function listen(
 
   async function abort(error: Error) {
     cancelled = true
-    if (startRequested) await backend.forceStop({ timeout: 150 }).catch(() => {})
+    if (startRequested) await backend.forceStop({ timeout: 150 }).catch(() => { })
     if (sessionId === undefined) {
       if (startRequested) await Promise.race([released, new Promise<void>(resolve => setTimeout(resolve, 200))])
       if (sessionId === undefined && startRequested && !options.buffered) recognizerBlocked = true
     }
     await settle(undefined, error)
-    await result.catch(() => {})
+    await result.catch(() => { })
   }
 
   function finish() {
@@ -323,7 +325,7 @@ export function listen(
 
   void (async () => {
     try {
-      await pendingRelease.catch(() => {})
+      await pendingRelease.catch(() => { })
       if (settled || cancelled) return
       if (recognizerBlocked && !options.buffered) throw new Error('Reopen English4u to release the microphone before trying again.')
       await Promise.all([

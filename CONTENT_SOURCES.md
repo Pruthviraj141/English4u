@@ -6,7 +6,7 @@ The starter library contains 288 shadowing sentences across 12 topics and three 
 
 The imported English sentences were selected from the [official English CC0 export](https://downloads.tatoeba.org/exports/per_language/eng/eng_sentences_CC0.tsv.bz2). The exact text and contributor names were cross-checked against the [English detailed export](https://downloads.tatoeba.org/exports/per_language/eng/eng_sentences_detailed.tsv.bz2). Selection favoured natural conversational examples, original entries and positive reviews where the [Tatoeba exports](https://tatoeba.org/en/downloads) supplied that information. The individual records include their source IDs, source URLs, contributor handles and license. The app displays those credits with the corresponding report entries.
 
-The source text is unchanged and licensed under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). English4u adds topic, difficulty, practical communication tags and length metadata. The project includes no corpus recordings. The Android narrator uses the voices installed on the device.
+The source text is unchanged and licensed under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). English4u adds topic, difficulty, practical communication tags and length metadata. The project includes no corpus recordings. The app bundles generated Kokoro narration and can also use voices installed on the Android device.
 
 To prepare a future selection, give `scripts/prepare_corpus.py` the compressed official CC0 and detailed English exports plus a tab-separated file with the selected sentence ID, topic ID, difficulty and intent tag. The script verifies the selected text and contributor and prints JSON. Downloads are independent of the APK build.
 
@@ -34,3 +34,7 @@ inform the attention to register and regional variation. The Council of Europe�
 [CEFR Companion Volume](https://rm.coe.int/common-european-frameworkof-reference-for-languages-learning-teaching/16809ea0d4)
 guides the B1–B2 speaking aims. These are practice targets, not certified levels.
 Listening and repetition are followed by an optional task in the learner’s own words.
+
+### Daily Practice
+
+Daily Practice adds 313 original examples and reuses selected Fluency Journey lines across its 12 topics. The catalog checks verify at least 100 distinct selectable intermediate sentences per topic. The Android build checks the 1,777 narration entries in each bundled accent.
