@@ -722,7 +722,7 @@ export function Session({ id, config, items: initialItems, settings, voices, par
     : stage === 'processing' ? 'processing' : reviewGood ? 'success'
       : stage === 'error' || reviewNeedsAttention || (stage === 'paused' && error) ? 'retry'
         : stage === 'paused' ? 'paused' : busy ? 'preparing' : 'idle'
-  const canReplay = native && shadow && !along && config.replay !== false && !busy && !pending && !savingTurn
+  const canReplay = native && shadow && !along && config.replay !== false && !busy && !waitingForBatch.current
   const cueAvailable = 'hint' in item || (showText && phrases.length > 1)
   const cueOpen = 'hint' in item ? hintOpen : phraseGuides
   const replayReference = () => { if (canReplay) void run(item, true) }
