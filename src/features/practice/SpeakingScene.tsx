@@ -1,4 +1,4 @@
-import { memo, useEffect, useState } from 'react'
+import { memo, useEffect, useMemo, useState } from 'react'
 import { Lightbulb, Volume2 } from 'lucide-react'
 import { FlyingSky, Illustration, type MascotTier } from '../../components/Illustration'
 import { composeScene, sceneTermObserved } from '../../lib/scene-catalog'
@@ -115,7 +115,7 @@ export const SpeakingScene = memo(function SpeakingScene({ topic, text, pose, me
   transcript?: string
   showWords?: boolean
 }) {
-  const composition = composeScene(text, topic)
+  const composition = useMemo(() => composeScene(text, topic), [text, topic])
   const { scene } = composition
   const [selected, setSelected] = useState('')
   useEffect(() => setSelected(''), [text])

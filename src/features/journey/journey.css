@@ -201,6 +201,7 @@
 .journey-report-study .card { display: grid; gap: 8px; }
 .journey-report-study .card .button { justify-self: start; }
 .journey-phrase-divider { color: var(--muted); opacity: .75; padding-inline: .12em; }
+.journey-phrase-divider::before { content: '/'; margin-inline-end: .2em; }
 :root[data-theme="dark"] .journey-promo { background: var(--surface); border-color: var(--line); box-shadow: 0 4px 0 #090909; }
 :root[data-theme="dark"] :is(.journey-promo-description, .journey-promo-progress, .journey-promo-label) { color: var(--muted); }
 :root[data-theme="dark"] .journey-promo-action { color: var(--ink); }

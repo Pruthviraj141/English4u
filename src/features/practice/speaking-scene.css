@@ -365,7 +365,7 @@
   transition: opacity .13s ease;
 }
 .speaking-stage .voice-wave span { height: 12px; }
-.speaking-stage .wave-listening span { background: var(--stage-mic); }
+.speaking-stage .wave-listening span { background: var(--stage-mic); transition: transform .11s ease-out; }
 
 .speaking-stage .control-note {
   min-height: 0;

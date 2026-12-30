@@ -692,9 +692,10 @@ export function Session({ id, config, items: initialItems, settings, voices, par
   const topic = topics.find(entry => entry.id === config.topic) ?? topics.find(entry => entry.id === item.topic)
   const leave = () => { pause(); setExit(true) }
   const showText = !shadow || config.subtitles
-  const phrases = isJourney && shadow ? item.text.split(/(?<=[,;]) +/) : []
-  const liveProgress = shadow && ['preparing', 'listening', 'processing', 'review'].includes(stage) && liveSpeech
-    ? sentenceProgress(item.text, liveSpeech) : null
+  const phrases = shadow ? item.text.split(/(?<=[,;])\s+/u) : []
+  const transcript = stage === 'review' ? pending?.speech ?? '' : liveSpeech
+  const liveProgress = shadow && ['preparing', 'listening', 'processing', 'review'].includes(stage) && transcript
+    ? sentenceProgress(item.text, transcript) : null
   const reviewNeedsAttention = stage === 'review' && !!pending &&
     (pending.finalTranscript === false || (pending.evaluated?.score ?? 100) < 100)
   const finalReview = stage === 'review' && pending?.finalTranscript !== false
@@ -702,10 +703,9 @@ export function Session({ id, config, items: initialItems, settings, voices, par
     if (!showText) return 'Listen for the full sentence'
     if (!shadow) return item.text
     let wordIndex = 0
-    const parts = phraseGuides && phrases.length > 1 ? phrases : [item.text]
-    return parts.map((phrase, pIdx) => (
+    return phrases.map((phrase, pIdx) => (
       <span key={pIdx}>
-        {pIdx > 0 && <span className="journey-phrase-divider" aria-hidden> / </span>}
+        {pIdx > 0 && <>{' '}<span className="journey-phrase-divider" aria-hidden hidden={!phraseGuides} /></>}
         {phrase.split(/(\s+)/).map((chunk, cIdx) => {
           if (/^\s+$/.test(chunk)) return chunk
           const tokenCount = words(chunk).length
@@ -770,7 +770,7 @@ export function Session({ id, config, items: initialItems, settings, voices, par
           pose={pose}
           mediaPlaying={mediaPlaying}
           heard={!!liveProgress?.matched || wordCount > 0}
-          transcript={liveSpeech}
+          transcript={transcript}
           showWords={showText}
           tier={mascotTier(journey ? journey.level.number - 1 + (journey.completed === 10 ? 1 : 0) : 0)}
           onReplay={canReplay ? replayReference : undefined}
@@ -780,13 +780,13 @@ export function Session({ id, config, items: initialItems, settings, voices, par
         <div key={item.id} className={`sentence-card${reviewGood ? ' card-complete' : ''}`}
           data-long={words(item.text).length >= 17 || undefined}>
           <div className="narrator-track" data-on={mediaPlaying} aria-hidden><span /></div>
-          <h1>{renderLiveText()}</h1>
+          <h1 id="practice-sentence">{renderLiveText()}</h1>
           {'hint' in item && <details open={hintOpen} onToggle={event => setHintOpen(event.currentTarget.open)}>
             <summary><Lightbulb size={16} aria-hidden /> Speaking hints</summary><p>{item.hint}</p>
           </details>}
         </div>
-        {isJourney && shadow && showText && phrases.length > 1 && <Button className="text-button journey-phrase-toggle"
-          disabled={busy} aria-pressed={phraseGuides} onClick={() => setPhraseGuides(value => !value)}>Phrase pauses</Button>}
+        {shadow && showText && (isJourney || phrases.length > 1) && <Button className="text-button journey-phrase-toggle"
+          aria-controls="practice-sentence" aria-pressed={phraseGuides} onClick={() => setPhraseGuides(value => !value)}>Phrase pauses</Button>}
         <div className={`audio-controls ${stage}`} ref={controlsRef}>
           <div className="stage-controls">
             {shadow && !along && config.replay !== false && <Button className="stage-side-action" disabled={!canReplay} onClick={replayReference}>
