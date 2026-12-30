@@ -8,6 +8,10 @@ Settings previews each bundled voice with the same sentence. Android engines can
 
 ## Physical Android check
 
+The cloud checks use synthetic reference audio and mocked speech callbacks. The cloud has no attached phone, Android emulator, or KVM device. Install/start, real offline recognition, Bluetooth and wired route switching, narrator bleed, and first/last word retention still need a physical phone run.
+
+The candidate now merges timestamped speech segments, pauses interrupted capture, offers installed offline Android narrators, keeps partial transcripts unscored, and supports reference replay during review. Picture cues follow sentence vocabulary and stay disabled during listening. Continue later keeps the current lesson and its in-memory recordings available until the session is closed.
+
 - With the en-IN offline speech pack installed, turn on airplane mode and leave **Allow system recognition** off. Open a Journey sentence. Speak as the example ends and compare the first and last words in the transcript. Repeat at 1× and 2×, with speakers and headphones.
 - Repeat on a device that uses the direct Android recognition route. Try a brief mid-sentence pause and a quiet room. Leave one turn silent and verify it pauses without replaying.
 - Play an example near a fan or television. Check whether the narrator or background words appear in the transcript. Inspect a sentence with a correction or a change in negation.

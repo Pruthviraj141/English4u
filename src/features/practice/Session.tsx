@@ -828,8 +828,6 @@ export function Session({ id, config, items: initialItems, settings, voices, par
     {exit && <Sheet title="Leave this practice?" onClose={() => setExit(false)}>
       <p className="sheet-note">Continue from Home while this app stays open, or finish with the attempts you’ve made. Leaving discards any temporary audio.</p>
       <div className="dialog-actions"><Button className="secondary" onClick={() => {
-        attemptsRef.current.forEach(forgetRecording)
-        forgetRecording(pendingRef.current)
         setExit(false)
         onPark()
       }}>Continue later</Button>

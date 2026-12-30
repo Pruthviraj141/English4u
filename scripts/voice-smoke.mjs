@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { composeScene } from '../src/lib/scene-catalog.ts'
 import { mkdir } from 'node:fs/promises'
 import { chromium, expect } from '@playwright/test'
 
@@ -399,6 +401,39 @@ try {
         await expect(stage.locator('.heard-live')).toHaveCount(0)
       }
     }
+    await page.close()
+  }
+
+  const curriculum = JSON.parse(readFileSync(new URL('../src/data/journey.json', import.meta.url)))
+  const levels = curriculum.chapters.flatMap(chapter => chapter.levels)
+  for (const [index, kind] of ['bus', 'shirt', 'sun', 'bed', 'family'].entries()) {
+    const level = levels.find(level => level.sentences.some(item => composeScene(item.text, '').objects[0].kind === kind))
+    const target = level.sentences.find(item => composeScene(item.text, '').objects[0].kind === kind)
+    const page = await launch({ width: 360, dark: index % 2 === 1, reduced: index % 2 === 0 })
+    await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', { name: 'Practice', exact: true }).click()
+    await page.locator('.practice-shadowing + .journey-promo').click()
+    await page.getByRole('button', { name: new RegExp('^Level ' + level.number + ',') }).click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Start level' }).click()
+    const stage = page.locator('.speaking-stage')
+    for (let step = 0; step < level.sentences.length; step++) {
+      await expect(stage).toHaveAttribute('data-pose', 'listening')
+      await expect(stage.locator('.speaking-scene')).toHaveCount(1)
+      if (await stage.locator('h1').textContent() === target.text) break
+      await page.getByRole('button', { name: 'Skip', exact: true }).click()
+    }
+    await expect(stage.locator('h1')).toHaveText(target.text)
+    await expect(stage.locator('.vocabulary-object').first()).toBeDisabled()
+    await shot(page, '360-catalogue-' + kind + '-listening')
+    await page.getByRole('button', { name: 'Pause practice', exact: true }).click()
+    const before = await page.evaluate(() => window.voiceFixture.events.filter(item => item.event === 'arm').length)
+    const cue = stage.locator('.vocabulary-object').first()
+    await cue.click()
+    await expect(stage.locator('.scene-vocabulary-cue')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Resume practice', exact: true })).toBeVisible()
+    expect(await page.evaluate(() => window.voiceFixture.events.filter(item => item.event === 'arm').length)).toBe(before)
+    await shot(page, '360-catalogue-' + kind + '-cue')
+    await cue.click()
+    await expect(stage.locator('.scene-vocabulary-cue')).toHaveCount(0)
     await page.close()
   }
 
