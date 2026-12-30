@@ -184,6 +184,11 @@ test('live and final word alignment share ordered evidence without upgrading nea
     ['exact', 'exact', 'exact', 'missing', 'exact'])
   assert.equal(align('I will wait', "I won't — I will wait").edits.filter(edit => edit.kind === 'extra').length, 3)
   assert.equal(align('Go go now', 'go now').edits.filter(edit => edit.kind === 'missing').length, 1)
+  assert.deepEqual(align('Please wait here', 'wait').states, ['missing', 'exact', 'missing'])
+  assert.equal(isSentenceLikelyComplete('Please wait here', 'wait here'), false)
+  assert.equal(isSentenceLikelyComplete('Please wait here', 'please wait'), false)
+  const longReference = Array(220).fill('word').join(' ')
+  assert.equal(align(longReference, `not ${longReference}`).score, 99)
   assert.notEqual(align('She walked home', 'She walks home').score, 100)
 })
 

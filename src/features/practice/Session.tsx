@@ -692,6 +692,7 @@ export function Session({ id, config, items: initialItems, settings, voices, par
     ? sentenceProgress(item.text, liveSpeech) : null
   const reviewNeedsAttention = stage === 'review' && !!pending &&
     (pending.finalTranscript === false || (pending.evaluated?.score ?? 100) < 100)
+  const finalReview = stage === 'review' && pending?.finalTranscript !== false
   const renderLiveText = () => {
     if (!showText) return 'Listen for the full sentence'
     if (!shadow) return item.text
@@ -705,9 +706,9 @@ export function Session({ id, config, items: initialItems, settings, voices, par
           const tokenCount = words(chunk).length
           const states = liveProgress?.states.slice(wordIndex, wordIndex + tokenCount)
           const status = !states?.length ? '' : states.every(state => state === 'exact')
-            ? stage === 'review' && pending?.finalTranscript !== false ? ' matched' : ' heard-live'
+            ? finalReview ? ' matched' : ' heard-live'
             : states.includes('tentative') ? ' heard-uncertain'
-              : stage === 'review' || wordIndex < (liveProgress?.lastTarget ?? -1) ? ' heard-different' : ''
+              : finalReview || (stage !== 'review' && wordIndex < (liveProgress?.lastTarget ?? -1)) ? ' heard-different' : ''
           wordIndex += tokenCount
           return <span key={cIdx} className={`live-word${status}`}>{chunk}</span>
         })}
@@ -736,7 +737,7 @@ export function Session({ id, config, items: initialItems, settings, voices, par
     : along ? 'Headphones recommended' : cloud && stage === 'listening' ? 'Speak for at least 10 seconds, then finish.'
       : stage === 'review' && pending?.finalTranscript === false ? 'Android returned a partial transcript.'
         : stage === 'review' && pending?.evaluated ? `${pending.evaluated.score}% transcript match`
-          : stage === 'listening' && liveProgress ? `${liveProgress.matched} of ${liveProgress.total} words recognised so far`
+          : stage === 'listening' && liveProgress ? `${liveProgress.matched} of ${liveProgress.total} words matched so far`
             : wordCount ? `${wordCount} recognised words` : speechNotice)
 
 

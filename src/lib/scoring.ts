@@ -128,8 +128,9 @@ export function align(reference: string, transcript: string) {
           expected: label, heard: actual?.text })
   }
   const wer = edits.filter(edit => edit.kind !== 'match').length / expected.length
+  const score = wer === 0 ? 100 : Math.max(0, Math.min(99, Math.round(100 * (1 - wer))))
   return {
-    wer, score: Math.max(0, Math.round(100 * (1 - wer))), edits, states, lastTarget,
+    wer, score, edits, states, lastTarget,
     reachedEnd: lastExactHeard >= 0 && lastExactHeard >= heard.length - 2,
   }
 }
