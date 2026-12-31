@@ -69,7 +69,7 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npx --no-install cap sync android
-      - name: Assemble debug APK
+      - name: Assemble Android APK
         working-directory: android
         run: |
           cat > "$RUNNER_TEMP/maven-mirror.init.gradle" <<'EOF'
@@ -83,13 +83,34 @@ jobs:
             repositories { maven { url mirrorUrl } }
           }
           EOF
-          ./gradlew --no-daemon --init-script "$RUNNER_TEMP/maven-mirror.init.gradle" assembleDebug
+          task=assembleDebug
+          if [[ "$GITHUB_REF" == refs/heads/main ]]; then task=assembleRelease; fi
+          ./gradlew --no-daemon --init-script "$RUNNER_TEMP/maven-mirror.init.gradle" "$task"
+      - name: Sign the public APK
+        if: github.ref == 'refs/heads/main'
+        env:
+          RELEASE_KEYSTORE: ${{ secrets.ENGLISH4U_RELEASE_KEYSTORE }}
+          RELEASE_PASSWORD: ${{ secrets.ENGLISH4U_RELEASE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          keystore="$RUNNER_TEMP/english4u-release.p12"
+          trap 'rm -f "$keystore"' EXIT
+          printf '%s' "$RELEASE_KEYSTORE" | base64 --decode > "$keystore"
+          test -s "$keystore" && test -n "$RELEASE_PASSWORD"
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          "$tools/zipalign" -P 16 -f 4 android/app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/english4u-aligned.apk"
+          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias english4u --ks-pass env:RELEASE_PASSWORD --out "$RUNNER_TEMP/English4u.apk" "$RUNNER_TEMP/english4u-aligned.apk"
+          "$tools/apksigner" verify --min-sdk-version 24 --verbose "$RUNNER_TEMP/English4u.apk"
+      - name: Prepare debug APK for branch builds
+        if: github.ref != 'refs/heads/main'
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/English4u.apk"
       - name: Confirm voice packs are in the APK
-        run: python scripts/check-narration.py android/app/build/outputs/apk/debug/app-debug.apk
+        run: python scripts/check-narration.py "$RUNNER_TEMP/English4u.apk"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: English4u-Daily-Practice-APK
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: ${{ runner.temp }}/English4u.apk
           if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:

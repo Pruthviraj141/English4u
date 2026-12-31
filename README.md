@@ -8,6 +8,8 @@ English4u is an Android app for getting comfortable speaking English out loud. S
   <a href="CONTENT_SOURCES.md">Read the lesson sources</a>
 </p>
 
+The public APK supports Android 7.0 and newer. If Android rejects an update over an older debug build, you'll need to uninstall that copy before installing the signed release. Uninstalling removes local progress.
+
 <img src="docs/media/practice-tour.gif" width="300" alt="Animated tour of the English4u home screen, Fluency Journey, and a lesson preview">
 
 ## Try one sentence
